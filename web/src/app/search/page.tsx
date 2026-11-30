@@ -77,6 +77,13 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     return qs ? `/search?${qs}` : "/search";
   };
 
+  const prevHref = paginated.hasPrevPage
+    ? buildPageHref(paginated.currentPage - 1)
+    : undefined;
+  const nextHref = paginated.hasNextPage
+    ? buildPageHref(paginated.currentPage + 1)
+    : undefined;
+
   let votedStudyIds = new Set<string>();
   let initialQuota: AiQuotaStatus | null = null;
   if (
@@ -222,7 +229,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           <ArcadePagination
             currentPage={paginated.currentPage}
             totalPages={paginated.totalPages}
-            buildHref={buildPageHref}
+            prevHref={prevHref}
+            nextHref={nextHref}
           />
         </div>
       )}

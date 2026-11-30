@@ -1,4 +1,9 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ArcadePagination } from "../src/components/ui/arcade-pagination";
 import {
   FEED_PAGE_SIZE,
   clampPageNumber,
@@ -58,5 +63,58 @@ describe("paginateItems", () => {
     expect(empty.totalPages).toBe(1);
     expect(empty.hasPrevPage).toBe(false);
     expect(empty.hasNextPage).toBe(false);
+  });
+});
+
+describe("ArcadePagination RSC boundary & link rendering", () => {
+  it("renders prevHref and nextHref as Next.js Links without requiring a function prop", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ArcadePagination, {
+        currentPage: 2,
+        totalPages: 4,
+        prevHref: "/search?q=hypertrophy",
+        nextHref: "/search?q=hypertrophy&page=3",
+      })
+    );
+
+    expect(html).toContain('href="/search?q=hypertrophy"');
+    expect(html).toContain('href="/search?q=hypertrophy&amp;page=3"');
+    expect(html).toContain("PAGE 2 / 4");
+  });
+
+  it("disables PREV on page 1 and NEXT on the last page when using string hrefs", () => {
+    const page1Html = renderToStaticMarkup(
+      React.createElement(ArcadePagination, {
+        currentPage: 1,
+        totalPages: 4,
+        nextHref: "/search?page=2",
+      })
+    );
+    expect(page1Html).toContain('aria-label="Previous page"');
+    expect(page1Html).toContain("disabled");
+    expect(page1Html).toContain('href="/search?page=2"');
+
+    const page4Html = renderToStaticMarkup(
+      React.createElement(ArcadePagination, {
+        currentPage: 4,
+        totalPages: 4,
+        prevHref: "/search?page=3",
+      })
+    );
+    expect(page4Html).toContain('href="/search?page=3"');
+    expect(page4Html).toContain('aria-label="Next page"');
+    expect(page4Html).toContain("disabled");
+  });
+
+  it("does not pass non-serializable buildHref function prop from SearchPage to ArcadePagination", () => {
+    const searchPageSource = readFileSync(
+      path.resolve(process.cwd(), "src/app/search/page.tsx"),
+      "utf8"
+    );
+
+    expect(searchPageSource).toContain("<ArcadePagination");
+    expect(searchPageSource).toContain("prevHref={prevHref}");
+    expect(searchPageSource).toContain("nextHref={nextHref}");
+    expect(searchPageSource).not.toMatch(/<ArcadePagination[\s\S]*?\bbuildHref=/);
   });
 });

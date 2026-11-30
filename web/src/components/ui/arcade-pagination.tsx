@@ -7,6 +7,8 @@ export interface ArcadePaginationProps {
   currentPage: number;
   totalPages: number;
   onPageChange?: (page: number) => void;
+  prevHref?: string;
+  nextHref?: string;
   buildHref?: (page: number) => string;
   className?: string;
 }
@@ -22,7 +24,7 @@ interface PaginationControlProps {
   targetPage: number;
   disabled: boolean;
   onPageChange?: (page: number) => void;
-  buildHref?: (page: number) => string;
+  href?: string;
   ariaLabel: string;
 }
 
@@ -31,7 +33,7 @@ function PaginationControl({
   targetPage,
   disabled,
   onPageChange,
-  buildHref,
+  href,
   ariaLabel,
 }: PaginationControlProps) {
   if (disabled) {
@@ -48,10 +50,10 @@ function PaginationControl({
     );
   }
 
-  if (buildHref && !onPageChange) {
+  if (href && !onPageChange) {
     return (
       <Link
-        href={buildHref(targetPage)}
+        href={href}
         aria-label={ariaLabel}
         className={controlClassName}
       >
@@ -76,6 +78,8 @@ export function ArcadePagination({
   currentPage,
   totalPages,
   onPageChange,
+  prevHref,
+  nextHref,
   buildHref,
   className,
 }: ArcadePaginationProps) {
@@ -87,6 +91,8 @@ export function ArcadePagination({
   const isLastPage = currentPage >= totalPages;
   const prevPage = Math.max(1, currentPage - 1);
   const nextPage = Math.min(totalPages, currentPage + 1);
+  const resolvedPrevHref = prevHref ?? (!isFirstPage ? buildHref?.(prevPage) : undefined);
+  const resolvedNextHref = nextHref ?? (!isLastPage ? buildHref?.(nextPage) : undefined);
 
   return (
     <nav
@@ -101,7 +107,7 @@ export function ArcadePagination({
         targetPage={prevPage}
         disabled={isFirstPage}
         onPageChange={onPageChange}
-        buildHref={buildHref}
+        href={resolvedPrevHref}
         ariaLabel="Previous page"
       />
 
@@ -117,7 +123,7 @@ export function ArcadePagination({
         targetPage={nextPage}
         disabled={isLastPage}
         onPageChange={onPageChange}
-        buildHref={buildHref}
+        href={resolvedNextHref}
         ariaLabel="Next page"
       />
     </nav>
