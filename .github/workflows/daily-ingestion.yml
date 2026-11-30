@@ -8,11 +8,11 @@ on:
       lookback_days:
         description: "Number of days to look back for new studies"
         required: false
-        default: "3650"
+        default: "3"
       max_papers:
         description: "Maximum number of papers to process per run"
         required: false
-        default: "150"
+        default: "25"
 
 jobs:
   ingest:
