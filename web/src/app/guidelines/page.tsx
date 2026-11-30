@@ -3,7 +3,10 @@ import { BrandLogo } from "@/components/layout/brand-logo";
 import { Badge } from "@/components/ui/badge";
 import { HubGrid } from "@/components/guidelines/hub-grid";
 import { VariableDirectory } from "@/components/guidelines/variable-directory";
-import { getLivingGuidelines } from "@/lib/queries/guidelines";
+import {
+  getLivingGuidelines,
+  getPublishedAnchorStudyOptions,
+} from "@/lib/queries/guidelines";
 
 export const revalidate = 3600;
 
@@ -14,7 +17,10 @@ export const metadata: Metadata = {
 };
 
 export default async function GuidelinesPage() {
-  const guidelines = await getLivingGuidelines();
+  const [guidelines, anchorStudyOptions] = await Promise.all([
+    getLivingGuidelines(),
+    getPublishedAnchorStudyOptions(),
+  ]);
 
   return (
     <div className="space-y-8">
@@ -41,7 +47,10 @@ export default async function GuidelinesPage() {
 
       <HubGrid guidelines={guidelines} />
 
-      <VariableDirectory guidelines={guidelines} />
+      <VariableDirectory
+        guidelines={guidelines}
+        anchorStudyOptions={anchorStudyOptions}
+      />
     </div>
   );
 }

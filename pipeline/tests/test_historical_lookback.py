@@ -92,6 +92,9 @@ def test_run_ingest_skips_rss_and_passes_existing_ids_for_historical_backfill(
         def fetch_existing_identifiers(self):
             return {"10.1000/existing"}, {"999999"}, {"W999"}
 
+        def fetch_active_guideline_slugs(self):
+            return ["weekly-volume", "rir-failure"]
+
         def upsert_study_and_alerts(self, record, extraction, scoring, embedding):
             stored_years.append(record.publication_year)
             return "study-id-1", 0
@@ -128,7 +131,7 @@ def test_run_ingest_skips_rss_and_passes_existing_ids_for_historical_backfill(
     monkeypatch.setattr(
         cli,
         "extract_study_metadata",
-        lambda rec, api_key: type(
+        lambda rec, api_key, active_guideline_slugs=None: type(
             "Ext",
             (),
             {

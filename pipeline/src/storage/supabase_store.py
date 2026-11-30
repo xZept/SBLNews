@@ -1,8 +1,22 @@
+import logging
 from typing import Any
 from supabase import create_client
 
 from src.models import RawLiteratureRecord, StudyExtractionSchema
 from src.scoring import ScoringResult
+
+try:
+    from src.models import DEFAULT_GUIDELINE_SLUGS
+except ImportError:  # Fallback until DEFAULT_GUIDELINE_SLUGS is added to src.models
+    DEFAULT_GUIDELINE_SLUGS: tuple[str, ...] = (
+        "weekly-volume",
+        "rir-failure",
+        "frequency",
+        "rest-intervals",
+        "protein-intake",
+    )
+
+logger = logging.getLogger(__name__)
 
 
 class SupabaseStore:
@@ -41,6 +55,34 @@ class SupabaseStore:
             if row.get("openalex_id"):
                 oa_ids.add(row["openalex_id"])
         return dois, pmids, oa_ids
+
+    def fetch_active_guideline_slugs(self) -> list[str]:
+        """Fetch active guideline slugs ordered by display_order, falling back to defaults."""
+        try:
+            resp = (
+                self._client.table("guidelines")
+                .select("slug")
+                .order("display_order", desc=False)
+                .execute()
+            )
+            slugs = [
+                row["slug"].strip()
+                for row in (resp.data or [])
+                if isinstance(row, dict)
+                and isinstance(row.get("slug"), str)
+                and row["slug"].strip()
+            ]
+            if slugs:
+                return slugs
+            logger.warning(
+                "No active guideline slugs returned from Supabase; falling back to defaults."
+            )
+        except Exception as exc:
+            logger.warning(
+                "Failed to fetch active guideline slugs from Supabase (%s); falling back to defaults.",
+                exc,
+            )
+        return list(DEFAULT_GUIDELINE_SLUGS)
 
     def upsert_study_and_alerts(
         self,

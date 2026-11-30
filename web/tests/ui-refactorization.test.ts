@@ -2,8 +2,31 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as PixelIcons from "@/components/ui/pixel-icons";
+
+const mockUseAccountProfile = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    refresh: vi.fn(),
+    push: vi.fn(),
+    replace: vi.fn(),
+    back: vi.fn(),
+    forward: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+}));
+
+vi.mock("@/components/layout/account-profile-provider", () => ({
+  useAccountProfile: () => mockUseAccountProfile(),
+}));
+
+vi.mock("@/lib/actions/moderation", () => ({
+  createGuidelineVariableAction: vi.fn(),
+}));
+
+import { AdminAddVariablePanel } from "@/components/guidelines/admin-add-variable-panel";
 
 const SRC_ROOT = path.resolve(process.cwd(), "src");
 
@@ -151,5 +174,50 @@ describe("16-bit retro-RPG Neo-Brutalist design system audit (008-ui-refactoriza
         "active:translate-y-[2px]"
       );
     }
+  });
+});
+
+describe("Guidelines page static/ISR & AdminAddVariablePanel client-gating contracts (011-admin-indexed-variables)", () => {
+  it("preserves static/ISR rendering on guidelines/page.tsx without cookies() or assertAdmin()", () => {
+    const pageSource = readFileSync(
+      path.join(SRC_ROOT, "app", "guidelines", "page.tsx"),
+      "utf8"
+    );
+
+    expect(pageSource).toContain("export const revalidate = 3600;");
+    expect(pageSource).toContain("getLivingGuidelines");
+    expect(pageSource).toContain("getPublishedAnchorStudyOptions");
+    expect(pageSource).not.toContain("next/headers");
+    expect(pageSource).not.toMatch(/\bcookies\s*\(/);
+    expect(pageSource).not.toMatch(/\bassertAdmin\b/);
+  });
+
+  it("renders nothing in AdminAddVariablePanel when unauthenticated, non-admin, or loading", () => {
+    const gatedStates = [
+      { profile: null, loading: false },
+      { profile: { role: "member" }, loading: false },
+      { profile: { role: "admin" }, loading: true },
+      { profile: null, loading: true },
+    ];
+
+    for (const state of gatedStates) {
+      mockUseAccountProfile.mockReturnValue(state);
+      const html = renderToStaticMarkup(
+        React.createElement(AdminAddVariablePanel, { anchorStudyOptions: [] })
+      );
+      expect(html).toBe("");
+    }
+  });
+
+  it("renders the + ADD VARIABLE button in AdminAddVariablePanel when profile.role is admin and loading is false", () => {
+    mockUseAccountProfile.mockReturnValue({
+      profile: { role: "admin" },
+      loading: false,
+    });
+
+    const html = renderToStaticMarkup(
+      React.createElement(AdminAddVariablePanel, { anchorStudyOptions: [] })
+    );
+    expect(html).toContain("+ ADD VARIABLE");
   });
 });

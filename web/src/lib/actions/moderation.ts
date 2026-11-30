@@ -5,15 +5,18 @@ import { AdminAuthError, assertAdmin } from "@/lib/supabase/admin-guard";
 import type { GuidelineChangelogEntry } from "@/lib/queries/projections";
 import {
   AddSecondaryCommentarySchema,
+  CreateGuidelineVariableSchema,
   ModerateStudySchema,
   ResolveConsensusDriftSchema,
+  slugifyGuidelineVariableName,
   type AddSecondaryCommentaryInput,
+  type CreateGuidelineVariableInput,
   type ModerateStudyInput,
   type ResolveConsensusDriftInput,
 } from "@/lib/validations/moderation";
 
 export type ModerationActionResult =
-  | { ok: true; message: string }
+  | { ok: true; message: string; slug?: string }
   | {
       ok: false;
       error: "UNAUTHORIZED" | "FORBIDDEN" | "VALIDATION_ERROR" | "DB_ERROR";
@@ -270,5 +273,154 @@ export async function addSecondaryCommentaryAction(
   return {
     ok: true,
     message: "Secondary commentary attached to study thread.",
+  };
+}
+
+export async function createGuidelineVariableAction(
+  input: CreateGuidelineVariableInput
+): Promise<ModerationActionResult> {
+  let adminCtx;
+  try {
+    adminCtx = await assertAdmin();
+  } catch (err) {
+    return mapAuthError(err);
+  }
+
+  const parsed = CreateGuidelineVariableSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "VALIDATION_ERROR",
+      message:
+        parsed.error.issues[0]?.message ?? "Invalid guideline variable input",
+    };
+  }
+
+  const {
+    variableName,
+    hub,
+    evidenceGrade,
+    practicalPrescription,
+    consensusSummary,
+    anchorStudyId: rawAnchorStudyId,
+    initialChangelogNote: rawInitialChangelogNote,
+  } = parsed.data;
+
+  const slug = slugifyGuidelineVariableName(variableName);
+  if (!slug) {
+    return {
+      ok: false,
+      error: "VALIDATION_ERROR",
+      message:
+        "Variable name must contain at least 2 alphanumeric characters to form a valid slug.",
+    };
+  }
+
+  const { data: existingGuideline, error: existingError } =
+    await adminCtx.supabase
+      .from("guidelines")
+      .select("id")
+      .eq("slug", slug)
+      .maybeSingle();
+
+  if (existingError) {
+    return {
+      ok: false,
+      error: "DB_ERROR",
+      message: "Failed to check existing guideline variables.",
+    };
+  }
+
+  if (existingGuideline) {
+    return {
+      ok: false,
+      error: "VALIDATION_ERROR",
+      message: `A guideline variable with identifier '${slug}' already exists.`,
+    };
+  }
+
+  const anchorStudyId = rawAnchorStudyId || "";
+  if (anchorStudyId) {
+    const { data: anchorStudy, error: anchorError } = await adminCtx.supabase
+      .from("studies")
+      .select("id")
+      .eq("id", anchorStudyId)
+      .eq("publication_status", "published")
+      .maybeSingle();
+
+    if (anchorError || !anchorStudy) {
+      return {
+        ok: false,
+        error: "VALIDATION_ERROR",
+        message: "Selected anchor study is not published or does not exist.",
+      };
+    }
+  }
+
+  const { data: maxRow, error: maxOrderError } = await adminCtx.supabase
+    .from("guidelines")
+    .select("display_order")
+    .order("display_order", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (maxOrderError) {
+    return {
+      ok: false,
+      error: "DB_ERROR",
+      message: "Failed to determine guideline display order.",
+    };
+  }
+
+  const nextDisplayOrder = (maxRow?.display_order ?? 0) + 1;
+  const nowIso = new Date().toISOString();
+  const initialChangelogNote = rawInitialChangelogNote?.trim() || "";
+  const changelog: GuidelineChangelogEntry[] = [
+    {
+      updated_at: nowIso,
+      summary:
+        initialChangelogNote ||
+        "Initial guideline variable published to the Living Evidence Matrix.",
+      study_id: anchorStudyId || null,
+    },
+  ];
+
+  const { error: insertError } = await adminCtx.supabase
+    .from("guidelines")
+    .insert({
+      slug,
+      hub,
+      variable_name: variableName,
+      display_order: nextDisplayOrder,
+      evidence_grade: evidenceGrade,
+      practical_prescription: practicalPrescription,
+      consensus_summary: consensusSummary,
+      anchor_study_ids: anchorStudyId ? [anchorStudyId] : [],
+      changelog,
+      updated_at: nowIso,
+    });
+
+  if (insertError) {
+    if (insertError.code === "23505") {
+      return {
+        ok: false,
+        error: "VALIDATION_ERROR",
+        message: `A guideline variable with identifier '${slug}' already exists.`,
+      };
+    }
+    return {
+      ok: false,
+      error: "DB_ERROR",
+      message: "Failed to publish indexed variable to Living Evidence Matrix.",
+    };
+  }
+
+  revalidatePath("/guidelines");
+  revalidatePath("/admin/review");
+
+  return {
+    ok: true,
+    message: "Indexed variable published to Living Evidence Matrix.",
+    slug,
   };
 }

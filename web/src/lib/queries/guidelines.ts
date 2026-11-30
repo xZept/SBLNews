@@ -24,6 +24,16 @@ export interface GuidelineWithAnchors extends Guideline {
   anchorStudies: StudySummary[];
 }
 
+export interface AnchorStudyOption {
+  id: string;
+  title: string;
+  journal: string;
+  publication_year: number;
+}
+
+export const ANCHOR_STUDY_OPTION_COLUMNS =
+  "id, title, journal, publication_year";
+
 function normalizeChangelog(raw: unknown): GuidelineChangelogEntry[] {
   if (!Array.isArray(raw)) {
     return [];
@@ -112,4 +122,40 @@ export async function getLivingGuidelines(): Promise<GuidelineWithAnchors[]> {
       anchorStudies,
     };
   });
+}
+
+/**
+ * Fetches egress-safe published study options for the Admin Add Variable
+ * anchor-study selector, ordered by quality score and publish recency.
+ *
+ * Uses the cookie-free public Supabase client so `/guidelines` ISR remains active.
+ */
+export async function getPublishedAnchorStudyOptions(): Promise<
+  AnchorStudyOption[]
+> {
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  ) {
+    return [];
+  }
+
+  const supabase = createPublicClient();
+  const { data, error } = await supabase
+    .from("studies")
+    .select(ANCHOR_STUDY_OPTION_COLUMNS)
+    .eq("publication_status", "published")
+    .order("quality_score", { ascending: false })
+    .order("published_at", { ascending: false })
+    .limit(50);
+
+  if (error) {
+    console.error(
+      "Error fetching published anchor study options:",
+      error.message
+    );
+    return [];
+  }
+
+  return (data ?? []) as AnchorStudyOption[];
 }

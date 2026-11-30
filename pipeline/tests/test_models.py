@@ -2,7 +2,11 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from src.models import RawLiteratureRecord, StudyExtractionSchema
+from src.models import (
+    DEFAULT_GUIDELINE_SLUGS,
+    RawLiteratureRecord,
+    StudyExtractionSchema,
+)
 
 
 def test_study_extraction_schema_null_safety_and_no_score_field() -> None:
@@ -92,4 +96,58 @@ def test_raw_literature_record_enforces_inspection_depth_rule() -> None:
             abstract_text="This randomized controlled trial examined weekly set volume in trained lifters.",
             full_text_content="Too short",
             inspection_depth="Full-Text",
+        )
+
+
+def _make_extraction_payload(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "study_design": "rct",
+        "population": "Resistance-trained adults",
+        "is_human": True,
+        "is_trained_population": True,
+        "is_acute_emg_only": False,
+        "sample_size_n": 32,
+        "duration_weeks": 8.0,
+        "primary_outcome": "Quadriceps hypertrophy",
+        "summary_takeaway": (
+            "Full range of motion training increased distal quadriceps growth. "
+            "Both groups improved strength over eight weeks."
+        ),
+        "limitations": ["Small sample size."],
+        "matched_guideline_slugs": ["weekly-volume"],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_study_extraction_schema_accepts_default_and_dynamic_kebab_slugs() -> None:
+    dynamic_slugs = ["range-of-motion", "creatine-loading", "a1"]
+    all_slugs = [*DEFAULT_GUIDELINE_SLUGS, *dynamic_slugs]
+
+    extraction = StudyExtractionSchema(
+        **_make_extraction_payload(matched_guideline_slugs=all_slugs)
+    )
+
+    assert extraction.matched_guideline_slugs == all_slugs
+
+
+@pytest.mark.parametrize(
+    "bad_slug",
+    [
+        "Range-Of-Motion",
+        "range of motion",
+        "range_of_motion",
+        "a",
+        "-slug",
+        "slug-",
+        "range--of-motion",
+        "x" * 65,
+    ],
+)
+def test_study_extraction_schema_rejects_malformed_guideline_slugs(
+    bad_slug: str,
+) -> None:
+    with pytest.raises(ValidationError):
+        StudyExtractionSchema(
+            **_make_extraction_payload(matched_guideline_slugs=[bad_slug])
         )

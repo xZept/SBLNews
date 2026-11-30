@@ -9,7 +9,11 @@ import type {
   EvidenceGradeType,
   GuidelineHubType,
 } from "@/lib/queries/projections";
-import type { GuidelineWithAnchors } from "@/lib/queries/guidelines";
+import type {
+  AnchorStudyOption,
+  GuidelineWithAnchors,
+} from "@/lib/queries/guidelines";
+import { AdminAddVariablePanel } from "@/components/guidelines/admin-add-variable-panel";
 import { orderChangelogEntries } from "@/lib/queries/changelog";
 
 function gradeBadgeVariant(grade: EvidenceGradeType) {
@@ -49,21 +53,28 @@ function formatIsoDate(isoString: string): string {
 
 interface VariableDirectoryProps {
   guidelines: GuidelineWithAnchors[];
+  anchorStudyOptions?: AnchorStudyOption[];
 }
 
-export function VariableDirectory({ guidelines }: VariableDirectoryProps) {
+export function VariableDirectory({
+  guidelines,
+  anchorStudyOptions = [],
+}: VariableDirectoryProps) {
   return (
     <section aria-labelledby="variable-directory-heading" className="space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2
           id="variable-directory-heading"
           className="font-pixel text-base sm:text-lg font-bold uppercase tracking-wider text-ink"
         >
           INDEXED VARIABLES
         </h2>
-        <span className="font-mono text-xs uppercase tracking-wider text-muted">
-          {guidelines.length} ACTIVE VARIABLES · ANCHORED TO META-ANALYSES
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-mono text-xs uppercase tracking-wider text-muted">
+            {guidelines.length} ACTIVE VARIABLES · ANCHORED TO META-ANALYSES
+          </span>
+          <AdminAddVariablePanel anchorStudyOptions={anchorStudyOptions} />
+        </div>
       </div>
 
       {guidelines.length === 0 ? (

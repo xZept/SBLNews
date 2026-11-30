@@ -1,7 +1,13 @@
+from collections.abc import Sequence
+
 from google import genai
 from google.genai import types
 
-from src.models import RawLiteratureRecord, StudyExtractionSchema
+from src.models import (
+    DEFAULT_GUIDELINE_SLUGS,
+    RawLiteratureRecord,
+    StudyExtractionSchema,
+)
 
 GEMINI_EXTRACTION_MODEL = "gemini-3.5-flash-lite"
 
@@ -16,8 +22,17 @@ SYSTEM_INSTRUCTION = (
 def extract_study_metadata(
     record: RawLiteratureRecord,
     api_key: str,
+    active_guideline_slugs: Sequence[str] | None = None,
 ) -> StudyExtractionSchema:
     client = genai.Client(api_key=api_key)
+
+    slugs = [
+        slug.strip()
+        for slug in (active_guideline_slugs or ())
+        if isinstance(slug, str) and slug.strip()
+    ]
+    if not slugs:
+        slugs = list(DEFAULT_GUIDELINE_SLUGS)
 
     source_body = (
         record.full_text_content[:24000]
@@ -28,7 +43,8 @@ def extract_study_metadata(
     prompt = (
         f"Title: {record.title}\n"
         f"Journal: {record.journal} ({record.publication_year})\n"
-        f"Inspection Depth: {record.inspection_depth}\n\n"
+        f"Inspection Depth: {record.inspection_depth}\n"
+        f"Active Guideline Slugs (match `matched_guideline_slugs` ONLY from this list when directly relevant): {', '.join(slugs)}\n\n"
         f"Text:\n{source_body}"
     )
 

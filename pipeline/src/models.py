@@ -1,6 +1,6 @@
 from datetime import date
-from typing import Literal
-from pydantic import BaseModel, Field, HttpUrl, model_validator
+from typing import Annotated, Literal
+from pydantic import BaseModel, Field, HttpUrl, StringConstraints, model_validator
 
 StudyDesignLiteral = Literal[
     "meta_analysis",
@@ -13,12 +13,21 @@ StudyDesignLiteral = Literal[
     "review_commentary",
 ]
 
-GuidelineSlugLiteral = Literal[
+DEFAULT_GUIDELINE_SLUGS: tuple[str, ...] = (
     "weekly-volume",
     "rir-failure",
     "frequency",
     "rest-intervals",
     "protein-intake",
+)
+
+GuidelineSlugStr = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
+        min_length=2,
+        max_length=64,
+    ),
 ]
 
 InspectionDepthLiteral = Literal["Full-Text", "Abstract-Only"]
@@ -102,7 +111,7 @@ class StudyExtractionSchema(BaseModel):
         max_length=5,
         description="1 to 5 specific methodological caveats or scope limitations",
     )
-    matched_guideline_slugs: list[GuidelineSlugLiteral] = Field(
+    matched_guideline_slugs: list[GuidelineSlugStr] = Field(
         default_factory=list,
         description="Active training guideline variables directly addressed by this study",
     )

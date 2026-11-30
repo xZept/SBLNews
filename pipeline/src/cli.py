@@ -103,12 +103,17 @@ def run_ingest(
         return 0
 
     assert store is not None and settings.gemini_api_key
+    active_guideline_slugs = store.fetch_active_guideline_slugs()
     processed = 0
     alerts_total = 0
 
     for rec in unique_records:
         try:
-            extraction = extract_study_metadata(rec, api_key=settings.gemini_api_key)
+            extraction = extract_study_metadata(
+                rec,
+                api_key=settings.gemini_api_key,
+                active_guideline_slugs=active_guideline_slugs,
+            )
             scoring = compute_deterministic_score(extraction, rec.inspection_depth)
             embed_input = (
                 f"{rec.title}\n{extraction.primary_outcome}\n"

@@ -1,0 +1,42 @@
+# Concept: Admin-Managed Indexed Variables in Guidelines
+
+- **Slug**: guidelines-refactor
+- **Created**: 2026-11-30
+- **Recommended option**: Option A — In-Context Admin Variable Creator on `/guidelines` (with Dynamic Pipeline Slug Support)
+
+## Options
+
+### Option A — In-Context Admin Variable Creator on `/guidelines` (with Dynamic Pipeline Slug Support)
+- **Sketch**: Keep the three Core Evidence Hubs (`Hypertrophy`, `Maximal Strength`, `Recovery & Nutrition`) fixed at the top of `/guidelines`, and add a client-gated admin control in the `INDEXED VARIABLES` section (visible only when the signed-in user has the `admin` role, preserving static ISR caching for public visitors). From this control, an admin can add a new indexed variable, select which of the three Core Evidence Hubs it belongs to, provide its prescription, evidence grade, consensus summary (and optional anchor study / edit or delete controls), and publish it directly so it appears under both the chosen Core Hub card and the `INDEXED VARIABLES` directory. In parallel, relax the ingestion pipeline's hardcoded 5-slug list so newly added variables can also participate in future Consensus Drift detection.
+- **Appetite**: small
+- **Trade-offs**: Wins a fast, intuitive workflow directly on `/guidelines` where admins can see the three core hubs and existing indexed variables in context; preserves `/guidelines` ISR performance and stays within the 8 approved routes. Sacrifices multi-stage draft workflows or custom hub creation.
+- **Rabbit holes**: Reading auth cookies during the server render of `/guidelines` (which would disable ISR); building drag-and-drop reordering or a full version-control UI when simple creation (plus optional edit/remove) and automatic display ordering suffice.
+
+### Option B — Admin Variable Form on `/admin/review` Only
+- **Sketch**: Keep `/guidelines` strictly read-only in the UI and add an "Add Guideline Variable" form to the bottom of `/admin/review` (alongside the existing "Attach Commentary" form), where an admin selects one of the three Core Evidence Hubs (`Hypertrophy`, `Maximal Strength`, `Recovery & Nutrition`) and submits a new variable.
+- **Appetite**: small
+- **Trade-offs**: Wins keeping all admin forms on `/admin/review` without any client-side admin island on `/guidelines`. Sacrifices in-context visibility — admins cannot view the current hub breakdown or variable cards on `/guidelines` while adding a variable and must navigate back and forth between routes.
+- **Rabbit holes**: Turning `/admin/review` (a pending moderation & drift queue) into a sprawling back-office page as more variables are managed.
+
+### Option C — Full Guidelines & Hubs CMS
+- **Sketch**: Make both the Core Evidence Hubs and Indexed Variables dynamically configurable by admins, including creating/renaming hubs, selecting custom pixel icons and badge colors, managing draft vs. published states, and drag-and-drop sorting.
+- **Appetite**: medium
+- **Trade-offs**: Wins total editorial customization. Violates the stated requirement and non-goal to keep the three Core Evidence Hub sections (`Hypertrophy`, `Maximal Strength`, `Recovery & Nutrition`) intact, and risks breaking the Constitution's strict color-token and pixel-emblem constraints.
+- **Rabbit holes**: Custom icon/color pickers and schema migrations replacing the fixed three-hub taxonomy.
+
+## Recommendation
+
+**Option A — In-Context Admin Variable Creator on `/guidelines` (with Dynamic Pipeline Slug Support)** is recommended (optionally also accessible or mirrored if desired, but centered on `/guidelines`). It directly satisfies the administrator's goal of adding variables in `INDEXED VARIABLES` while selecting which of the three intact Core Evidence Hubs (`Hypertrophy`, `Maximal Strength`, `Recovery & Nutrition`) each variable belongs to. By gating the admin UI trigger client-side via the existing account profile context and executing mutations through an admin-guarded Server Action that revalidates `/guidelines`, it achieves 100% of the Problem Definition's goals and success metrics (in-app admin creation, strict admin RBAC, and preserved ISR on `/guidelines`) within a `small` appetite.
+
+## Out of Scope (for the recommended option)
+
+- Adding, renaming, reordering, or deleting the three Core Evidence Hubs (`Hypertrophy`, `Maximal Strength`, `Recovery & Nutrition`).
+- Allowing non-admin members or unauthenticated visitors to add or modify variables.
+- Creating any new top-level page route outside the 8 approved routes.
+- Automated AI creation or mutation of guidelines without human admin submission/approval.
+
+## Assumptions to Validate
+
+- Gating the "Add Variable" button/form on `/guidelines` via the client-side authenticated profile context (`role === 'admin'`) while enforcing `assertAdmin()` + RLS in the Server Action satisfies both ISR preservation on `/guidelines` and admin-only security.
+- Granting `INSERT` (and `UPDATE`/`DELETE` if editing/deleting variables is included) on `public.guidelines` to the `authenticated` role remains strictly protected by the existing `public.is_admin()` RLS policies on `public.guidelines`.
+- Auto-generating the URL-safe `slug` and next `display_order` from the admin-supplied variable name (with collision handling) removes the need for admins to manually calculate database slugs or sort integers.
