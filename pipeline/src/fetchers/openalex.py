@@ -23,8 +23,15 @@ def fetch_openalex_records(
     lookback_days: int = 3,
     max_papers: int = 15,
     mailto: str = "sblnews-pipeline@example.com",
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> list[RawLiteratureRecord]:
-    since = (datetime.now(timezone.utc).date() - timedelta(days=lookback_days)).isoformat()
+    since = start_date or (
+        datetime.now(timezone.utc).date() - timedelta(days=lookback_days)
+    ).isoformat()
+    oa_filter = f"from_publication_date:{since},type:article"
+    if end_date:
+        oa_filter += f",to_publication_date:{end_date}"
     records: list[RawLiteratureRecord] = []
 
     try:
@@ -33,7 +40,7 @@ def fetch_openalex_records(
                 OPENALEX_WORKS_URL,
                 params={
                     "search": "resistance training hypertrophy strength",
-                    "filter": f"from_publication_date:{since},type:article",
+                    "filter": oa_filter,
                     "per-page": max_papers,
                     "sort": "publication_date:desc",
                     "mailto": mailto,

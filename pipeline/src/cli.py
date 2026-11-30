@@ -19,7 +19,13 @@ logging.basicConfig(
 logger = logging.getLogger("sblnews.cli")
 
 
-def run_ingest(lookback_days: int, max_papers: int, dry_run: bool) -> int:
+def run_ingest(
+    lookback_days: int,
+    max_papers: int,
+    dry_run: bool,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> int:
     settings = load_settings(require_secrets=not dry_run)
 
     per_source_limit = max(1, max_papers // 3 + 2)
@@ -30,6 +36,8 @@ def run_ingest(lookback_days: int, max_papers: int, dry_run: bool) -> int:
             max_papers=per_source_limit,
             email=settings.pubmed_email,
             api_key=settings.ncbi_api_key,
+            start_date=start_date,
+            end_date=end_date,
         )
     )
     raw_records.extend(
@@ -37,14 +45,17 @@ def run_ingest(lookback_days: int, max_papers: int, dry_run: bool) -> int:
             lookback_days=lookback_days,
             max_papers=per_source_limit,
             mailto=settings.openalex_mailto,
+            start_date=start_date,
+            end_date=end_date,
         )
     )
-    raw_records.extend(
-        fetch_rss_records(
-            lookback_days=lookback_days,
-            max_papers=per_source_limit,
+    if not end_date:
+        raw_records.extend(
+            fetch_rss_records(
+                lookback_days=lookback_days,
+                max_papers=per_source_limit,
+            )
         )
-    )
 
     store: SupabaseStore | None = None
     existing_dois: set[str] = set()
@@ -130,6 +141,8 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_parser = subparsers.add_parser("ingest", help="Run literature ingestion")
     ingest_parser.add_argument("--lookback-days", type=int, default=3)
     ingest_parser.add_argument("--max-papers", type=int, default=25)
+    ingest_parser.add_argument("--start-date", type=str, default=None, help="Optional YYYY-MM-DD start date")
+    ingest_parser.add_argument("--end-date", type=str, default=None, help="Optional YYYY-MM-DD end date")
     ingest_parser.add_argument("--dry-run", action="store_true")
     return parser
 
@@ -142,6 +155,8 @@ def main(argv: list[str] | None = None) -> int:
             lookback_days=args.lookback_days,
             max_papers=args.max_papers,
             dry_run=args.dry_run,
+            start_date=args.start_date,
+            end_date=args.end_date,
         )
     return 1
 

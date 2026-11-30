@@ -13,6 +13,14 @@ on:
         description: "Maximum number of papers to process per run"
         required: false
         default: "25"
+      start_date:
+        description: "Optional start date (YYYY-MM-DD) for historical backfill"
+        required: false
+        default: ""
+      end_date:
+        description: "Optional end date (YYYY-MM-DD) for historical backfill"
+        required: false
+        default: ""
 
 jobs:
   ingest:
@@ -44,6 +52,11 @@ jobs:
           NCBI_API_KEY: ${{ secrets.NCBI_API_KEY }}
           OPENALEX_MAILTO: ${{ secrets.OPENALEX_MAILTO }}
         run: |
-          python -m src.cli ingest \
-            --lookback-days "${{ github.event.inputs.lookback_days || '3' }}" \
-            --max-papers "${{ github.event.inputs.max_papers || '25' }}"
+          ARGS="--lookback-days ${{ github.event.inputs.lookback_days || '3' }} --max-papers ${{ github.event.inputs.max_papers || '25' }}"
+          if [ -n "${{ github.event.inputs.start_date }}" ]; then
+            ARGS="$ARGS --start-date ${{ github.event.inputs.start_date }}"
+          fi
+          if [ -n "${{ github.event.inputs.end_date }}" ]; then
+            ARGS="$ARGS --end-date ${{ github.event.inputs.end_date }}"
+          fi
+          python -m src.cli ingest $ARGS

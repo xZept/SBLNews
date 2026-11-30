@@ -115,10 +115,17 @@ def fetch_pubmed_records(
     max_papers: int = 15,
     email: str = "sblnews-pipeline@example.com",
     api_key: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> list[RawLiteratureRecord]:
-    since = (datetime.now(timezone.utc).date() - timedelta(days=lookback_days)).strftime(
-        "%Y/%m/%d"
+    since = (
+        start_date.replace("-", "/")
+        if start_date
+        else (datetime.now(timezone.utc).date() - timedelta(days=lookback_days)).strftime(
+            "%Y/%m/%d"
+        )
     )
+    until = end_date.replace("-", "/") if end_date else None
     normalized_api_key = _normalize_api_key(api_key)
     rate_limit_delay = (
         RATE_LIMIT_WITH_API_KEY if normalized_api_key else RATE_LIMIT_WITHOUT_API_KEY
@@ -127,18 +134,22 @@ def fetch_pubmed_records(
 
     try:
         with httpx.Client(timeout=20.0) as client:
+            esearch_params = _build_eutils_params(
+                email=email,
+                api_key=normalized_api_key,
+                db="pubmed",
+                term=PUBMED_QUERY,
+                retmax=max_papers,
+                retmode="json",
+                datetype="pdat",
+                mindate=since,
+            )
+            if until:
+                esearch_params["maxdate"] = until
+
             search_resp = client.get(
                 f"{EUTILS_BASE}/esearch.fcgi",
-                params=_build_eutils_params(
-                    email=email,
-                    api_key=normalized_api_key,
-                    db="pubmed",
-                    term=PUBMED_QUERY,
-                    retmax=max_papers,
-                    retmode="json",
-                    datetype="pdat",
-                    mindate=since,
-                ),
+                params=esearch_params,
             )
             search_resp.raise_for_status()
             id_list = search_resp.json().get("esearchresult", {}).get("idlist", [])
