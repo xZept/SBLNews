@@ -179,3 +179,117 @@ def test_fetch_pubmed_records_error_logging_does_not_leak_api_key(
     assert "PubMed fetcher failed" in caplog.text
     assert secret_key not in caplog.text
     assert "api_key=[REDACTED]" in caplog.text
+
+
+def test_fetch_pubmed_records_always_sends_mindate_and_maxdate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_requests.append(request)
+        if request.url.path.endswith("/esearch.fcgi"):
+            return httpx.Response(200, json={"esearchresult": {"idlist": []}}, request=request)
+        return httpx.Response(404, request=request)
+
+    transport = httpx.MockTransport(handler)
+    original_client = httpx.Client
+    monkeypatch.setattr(pubmed.httpx, "Client", lambda *a, **kw: original_client(*a, transport=transport, **kw))
+
+    # Without end_date: maxdate must still be populated
+    pubmed.fetch_pubmed_records(lookback_days=3650, max_papers=5)
+    assert len(captured_requests) == 1
+    assert captured_requests[0].url.params.get("datetype") == "pdat"
+    assert captured_requests[0].url.params.get("mindate") is not None
+    assert captured_requests[0].url.params.get("maxdate") is not None
+
+    # With explicit start_date and end_date
+    captured_requests.clear()
+    pubmed.fetch_pubmed_records(
+        max_papers=5,
+        start_date="2020-01-01",
+        end_date="2025-12-31",
+    )
+    assert len(captured_requests) == 1
+    assert captured_requests[0].url.params.get("mindate") == "2020/01/01"
+    assert captured_requests[0].url.params.get("maxdate") == "2025/12/31"
+
+
+def test_parse_pub_date_supports_medlinedate_and_articledate() -> None:
+    import xml.etree.ElementTree as ET
+
+    medline_xml = ET.fromstring(
+        """<PubmedArticle>
+          <MedlineCitation>
+            <Article>
+              <Journal><JournalIssue><PubDate>
+                <MedlineDate>2022 Nov-Dec</MedlineDate>
+              </PubDate></JournalIssue></Journal>
+            </Article>
+          </MedlineCitation>
+        </PubmedArticle>"""
+    )
+    parsed_medline = pubmed._parse_pub_date(medline_xml)
+    assert parsed_medline.year == 2022
+    assert parsed_medline.month == 11
+
+    article_date_xml = ET.fromstring(
+        """<PubmedArticle>
+          <MedlineCitation>
+            <Article>
+              <Journal><JournalIssue><PubDate/></JournalIssue></Journal>
+              <ArticleDate><Year>2023</Year><Month>05</Month><Day>10</Day></ArticleDate>
+            </Article>
+          </MedlineCitation>
+        </PubmedArticle>"""
+    )
+    parsed_article = pubmed._parse_pub_date(article_date_xml)
+    assert parsed_article.year == 2023
+    assert parsed_article.month == 5
+    assert parsed_article.day == 10
+
+
+def test_fetch_pubmed_records_paginates_past_excluded_pmids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_requests: list[httpx.Request] = []
+    # Page 1 has 50 excluded IDs (matches batch_size=50), page 2 has 1 new historical ID
+    page1_ids = [str(90000000 + i) for i in range(50)]
+    old_xml = PUBMED_EFETCH_XML.replace("<PMID>12345678</PMID>", "<PMID>80000001</PMID>").replace(
+        "<Year>2026</Year>", "<Year>2021</Year>"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_requests.append(request)
+        if request.url.path.endswith("/esearch.fcgi"):
+            retstart = int(request.url.params.get("retstart", "0"))
+            if retstart == 0:
+                return httpx.Response(200, json={"esearchresult": {"idlist": page1_ids}}, request=request)
+            return httpx.Response(200, json={"esearchresult": {"idlist": ["80000001"]}}, request=request)
+        if request.url.path.endswith("/efetch.fcgi"):
+            db = request.url.params.get("db")
+            if db == "pubmed":
+                assert request.url.params.get("id") == "80000001"
+                return httpx.Response(200, text=old_xml, request=request)
+            if db == "pmc":
+                return httpx.Response(200, text=PMC_EFETCH_XML, request=request)
+        return httpx.Response(404, request=request)
+
+    transport = httpx.MockTransport(handler)
+    original_client = httpx.Client
+    monkeypatch.setattr(pubmed.httpx, "Client", lambda *a, **kw: original_client(*a, transport=transport, **kw))
+    monkeypatch.setattr(pubmed.time, "sleep", lambda _s: None)
+
+    records = pubmed.fetch_pubmed_records(
+        lookback_days=3650,
+        max_papers=5,
+        exclude_pmids=set(page1_ids),
+    )
+
+    assert len(records) == 1
+    assert records[0].pubmed_id == "80000001"
+    assert records[0].publication_year == 2021
+    esearch_reqs = [r for r in captured_requests if r.url.path.endswith("/esearch.fcgi")]
+    assert len(esearch_reqs) == 2
+    assert esearch_reqs[0].url.params.get("retstart") == "0"
+    assert esearch_reqs[1].url.params.get("retstart") == "50"

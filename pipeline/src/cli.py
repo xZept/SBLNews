@@ -28,35 +28,6 @@ def run_ingest(
 ) -> int:
     settings = load_settings(require_secrets=not dry_run)
 
-    per_source_limit = max(1, max_papers // 3 + 2)
-    raw_records = []
-    raw_records.extend(
-        fetch_pubmed_records(
-            lookback_days=lookback_days,
-            max_papers=per_source_limit,
-            email=settings.pubmed_email,
-            api_key=settings.ncbi_api_key,
-            start_date=start_date,
-            end_date=end_date,
-        )
-    )
-    raw_records.extend(
-        fetch_openalex_records(
-            lookback_days=lookback_days,
-            max_papers=per_source_limit,
-            mailto=settings.openalex_mailto,
-            start_date=start_date,
-            end_date=end_date,
-        )
-    )
-    if not end_date:
-        raw_records.extend(
-            fetch_rss_records(
-                lookback_days=lookback_days,
-                max_papers=per_source_limit,
-            )
-        )
-
     store: SupabaseStore | None = None
     existing_dois: set[str] = set()
     existing_pmids: set[str] = set()
@@ -69,6 +40,41 @@ def run_ingest(
             service_role_key=settings.supabase_service_role_key,
         )
         existing_dois, existing_pmids, existing_oa = store.fetch_existing_identifiers()
+
+    is_historical_backfill = bool(start_date or end_date or lookback_days > 30)
+    active_sources = 2 if is_historical_backfill else 3
+    per_source_limit = max(1, max_papers // active_sources + 2)
+    raw_records = []
+    raw_records.extend(
+        fetch_pubmed_records(
+            lookback_days=lookback_days,
+            max_papers=per_source_limit,
+            email=settings.pubmed_email,
+            api_key=settings.ncbi_api_key,
+            start_date=start_date,
+            end_date=end_date,
+            exclude_pmids=existing_pmids,
+            exclude_dois=existing_dois,
+        )
+    )
+    raw_records.extend(
+        fetch_openalex_records(
+            lookback_days=lookback_days,
+            max_papers=per_source_limit,
+            mailto=settings.openalex_mailto,
+            start_date=start_date,
+            end_date=end_date,
+            exclude_ids=existing_oa,
+            exclude_dois=existing_dois,
+        )
+    )
+    if not is_historical_backfill:
+        raw_records.extend(
+            fetch_rss_records(
+                lookback_days=lookback_days,
+                max_papers=per_source_limit,
+            )
+        )
 
     unique_records = deduplicate_records(
         raw_records,
