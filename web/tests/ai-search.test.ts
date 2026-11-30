@@ -772,7 +772,7 @@ describe("Structured AI Synthesis Prompt, Parser & Panel (007 US3: T010-T011)", 
       })
     );
 
-    expect(html).toContain("<p class=\"leading-relaxed text-ink\">");
+    expect(html).toContain("<p class=\"leading-relaxed text-body\">");
     expect(html).toContain("<strong");
     expect(html).toContain(`href="/study/${studies[0].id}"`);
     expect(html).not.toContain("rounded-md border-2 border-border bg-canvas p-3.5");
@@ -823,9 +823,9 @@ describe("AiSearchWorkspace 1-click Search / Ask AI & persistent quota badge (00
     );
 
     expect(html).toContain('type="submit"');
-    expect(html).toContain("<span>Search</span>");
+    expect(html).toContain("<span>SEARCH</span>");
     expect(html).toContain('type="button"');
-    expect(html).toContain("<span>Ask AI</span>");
+    expect(html).toContain("<span>ASK AI</span>");
     expect(html).not.toContain("Synthesize");
     expect(html).not.toContain('data-testid="ai-quota-badge"');
 

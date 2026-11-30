@@ -72,9 +72,9 @@ export default async function PublicProfilePage({
   ]);
 
   return (
-    <div className="space-y-8">
-      <Card className="p-6 sm:p-8">
-        <div className="mb-4 border-b-2 border-border/15 pb-2">
+    <div className="mx-auto max-w-4xl space-y-8">
+      <Card variant="dialog" className="p-6 sm:p-8">
+        <div className="mb-4 border-b border-divider pb-2">
           <span className="font-pixel text-[10px] font-bold uppercase tracking-wider text-muted">
             CHARACTER SHEET • LIFTER PROFILE
           </span>
@@ -87,7 +87,7 @@ export default async function PublicProfilePage({
           />
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+              <h1 className="font-pixel text-lg font-bold tracking-wide text-ink sm:text-xl">
                 {profile.display_name}
               </h1>
               {profile.affiliation_role && (

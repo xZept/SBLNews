@@ -3,11 +3,13 @@ import { AlertTriangle, RotateCcw } from "@/components/ui/pixel-icons";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { StudyCard } from "@/components/feed/study-card";
 import { AiSearchWorkspace } from "@/components/search/ai-search-workspace";
+import { ArcadePagination } from "@/components/ui/arcade-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getAiSearchConfig } from "@/lib/ai-search/config";
 import { getMyAiQuotaStatus } from "@/lib/ai-search/quota-and-cache";
+import { paginateItems } from "@/lib/pagination";
 import type { AiQuotaStatus } from "@/lib/queries/projections";
 import { searchStudiesHybrid } from "@/lib/queries/studies";
 import { createClient } from "@/lib/supabase/server";
@@ -32,6 +34,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const rawMinDuration = pickFirst(raw.min_duration_weeks);
   const rawTrainedOnly = pickFirst(raw.trained_only);
   const rawLimit = pickFirst(raw.limit);
+  const rawPage = pickFirst(raw.page);
   const rawAi = pickFirst(raw.ai);
   const initialAiActive = rawAi === "1" || rawAi === "true";
 
@@ -41,6 +44,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     min_duration_weeks: rawMinDuration,
     trained_only: rawTrainedOnly,
     limit: rawLimit,
+    page: rawPage,
   });
 
   const validationErrors = parsed.success
@@ -52,11 +56,26 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
   const params = parsed.success
     ? parsed.data
-    : { q: rawQ.slice(0, AI_QUERY_MAX_LENGTH), limit: 20 };
+    : { q: rawQ.slice(0, AI_QUERY_MAX_LENGTH), limit: 48, page: 1 };
 
   const { results, usedSemantic } = parsed.success
     ? await searchStudiesHybrid(params)
     : { results: [], usedSemantic: false };
+
+  const paginated = paginateItems(results, rawPage);
+
+  const buildPageHref = (page: number) => {
+    const sp = new URLSearchParams();
+    if (params.q) sp.set("q", params.q);
+    if (params.study_design) sp.set("study_design", params.study_design);
+    if (params.min_duration_weeks !== undefined) {
+      sp.set("min_duration_weeks", String(params.min_duration_weeks));
+    }
+    if (params.trained_only) sp.set("trained_only", "true");
+    if (page > 1) sp.set("page", String(page));
+    const qs = sp.toString();
+    return qs ? `/search?${qs}` : "/search";
+  };
 
   let votedStudyIds = new Set<string>();
   let initialQuota: AiQuotaStatus | null = null;
@@ -103,22 +122,14 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   );
 
   return (
-    <div className="space-y-6">
-      <header className="space-y-1.5">
-        <p className="font-pixel text-[11px] font-bold uppercase tracking-wider text-muted">
-          SEARCH DECK • HYBRID LITERATURE
-        </p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <header className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-            Hybrid Literature Search
+          <h1 className="font-pixel text-xl font-bold uppercase tracking-wider text-ink sm:text-2xl">
+            HYBRID LITERATURE SEARCH
           </h1>
           <Badge variant="accent">Keyword + pgvector</Badge>
         </div>
-        <p className="max-w-[72ch] text-sm text-muted">
-          Search peer-reviewed resistance training studies using full-text
-          keyword matching, semantic vector similarity, and deterministic study
-          design filters.
-        </p>
       </header>
 
       <AiSearchWorkspace
@@ -179,14 +190,14 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           </div>
         </Card>
       ) : results.length === 0 ? (
-        <Card className="p-8 text-center">
+        <div className="py-12 text-center">
           <div className="mb-3 flex justify-center">
             <BrandLogo size="md" />
           </div>
-          <h2 className="font-display text-lg font-bold text-ink">
+          <h2 className="font-pixel text-base font-bold uppercase tracking-wider text-ink">
             No matching studies found
           </h2>
-          <p className="mx-auto mt-1.5 max-w-[65ch] text-sm text-muted">
+          <p className="mx-auto mt-2 max-w-[65ch] text-sm text-body">
             Try broadening your search terms or clearing the deterministic
             study design, minimum duration, or trained-lifter filters.
           </p>
@@ -197,16 +208,22 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               </Button>
             </div>
           )}
-        </Card>
+        </div>
       ) : (
         <div className="space-y-4">
-          {results.map((study) => (
+          {paginated.items.map((study) => (
             <StudyCard
               key={study.id}
               study={study}
               initialVoted={votedStudyIds.has(study.id)}
             />
           ))}
+
+          <ArcadePagination
+            currentPage={paginated.currentPage}
+            totalPages={paginated.totalPages}
+            buildHref={buildPageHref}
+          />
         </div>
       )}
     </div>

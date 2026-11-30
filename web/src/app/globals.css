@@ -6,21 +6,26 @@
   --color-transparent: transparent;
   --color-current: currentColor;
 
-  /* Core Neo-Brutalist Sky Blue Surfaces & Ink */
-  --color-canvas: #F8FAFC;
-  --color-surface: #FFFFFF;
-  --color-ink: #0F172A;
+  /* Default Deep-Void Dark Theme Tokens (Constitution v1.4.0) */
+  --color-canvas: #070A12;
+  --color-surface: #0F172A;
+  --color-divider: #1E293B;
+  --color-ink: #F8FAFC;
+  --color-body: #CBD5E1;
+  --color-muted: #94A3B8;
   --color-accent: #38BDF8;
   --color-accent-ink: #0F172A;
-  --color-muted: #475569;
-  --color-border: #0F172A;
+  --color-border: #38BDF8;
+  --color-hud-border: #38BDF8;
+  --color-shadow: #020617;
 
-  /* Semantic Evidence & Transparency Badge Pastels */
+  /* Semantic Evidence & Transparency Badge Pastels (always paired with #0F172A ink) */
   --color-badge-meta: #A7F3D0;
   --color-badge-rct: #BAE6FD;
   --color-badge-trained: #FDE68A;
   --color-badge-fulltext: #BBF7D0;
   --color-badge-abstract: #FED7AA;
+  --color-badge-neutral: #E2E8F0;
 
   /* Typography */
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
@@ -31,39 +36,52 @@
   /* Hard Zero-Blur Offset Shadows */
   --shadow-card: 4px 4px 0px var(--color-shadow);
   --shadow-control: 2px 2px 0px var(--color-shadow);
-  --shadow-rpg-dialog: inset 0 0 0 2px var(--color-surface), inset 0 0 0 4px var(--color-border), 4px 4px 0px var(--color-shadow);
+  --shadow-rpg-dialog: inset 0 0 0 2px var(--color-surface), inset 0 0 0 4px var(--color-hud-border), 4px 4px 0px var(--color-shadow);
 }
 
-:root {
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #070A12;
+  --color-surface: #0F172A;
+  --color-divider: #1E293B;
+  --color-ink: #F8FAFC;
+  --color-body: #CBD5E1;
+  --color-muted: #94A3B8;
+  --color-accent: #38BDF8;
+  --color-accent-ink: #0F172A;
+  --color-border: #38BDF8;
+  --color-hud-border: #38BDF8;
+  --color-shadow: #020617;
+  --shadow-card: 4px 4px 0px var(--color-shadow);
+  --shadow-control: 2px 2px 0px var(--color-shadow);
+  --shadow-rpg-dialog: inset 0 0 0 2px var(--color-surface), inset 0 0 0 4px var(--color-hud-border), 4px 4px 0px var(--color-shadow);
+}
+
+:root[data-theme="light"] {
   color-scheme: light;
   --color-canvas: #F8FAFC;
   --color-surface: #FFFFFF;
+  --color-divider: #E2E8F0;
   --color-ink: #0F172A;
+  --color-body: #0F172A;
   --color-muted: #475569;
+  --color-accent: #38BDF8;
+  --color-accent-ink: #0F172A;
   --color-border: #0F172A;
+  --color-hud-border: #0F172A;
   --color-shadow: #0F172A;
-  --color-accent-ink: #0F172A;
   --shadow-card: 4px 4px 0px var(--color-shadow);
   --shadow-control: 2px 2px 0px var(--color-shadow);
-  --shadow-rpg-dialog: inset 0 0 0 2px var(--color-surface), inset 0 0 0 4px var(--color-border), 4px 4px 0px var(--color-shadow);
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --color-canvas: #0B1120;
-  --color-surface: #1E293B;
-  --color-ink: #F8FAFC;
-  --color-muted: #94A3B8;
-  --color-border: #E2E8F0;
-  --color-shadow: #020617;
-  --color-accent-ink: #0F172A;
-  --shadow-card: 4px 4px 0px var(--color-shadow);
-  --shadow-control: 2px 2px 0px var(--color-shadow);
-  --shadow-rpg-dialog: inset 0 0 0 2px var(--color-surface), inset 0 0 0 4px var(--color-border), 4px 4px 0px var(--color-shadow);
+  --shadow-rpg-dialog: inset 0 0 0 2px var(--color-surface), inset 0 0 0 4px var(--color-hud-border), 4px 4px 0px var(--color-shadow);
 }
 
 .rpg-dialog-frame {
   box-shadow: var(--shadow-rpg-dialog);
+}
+
+.pixelated {
+  image-rendering: pixelated;
 }
 
 @layer base {

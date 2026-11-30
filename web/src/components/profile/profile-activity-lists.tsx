@@ -5,7 +5,6 @@ import Link from "next/link";
 import { ArrowUpRight, Eye, MessageSquare, ThumbsUp, Trash2 } from "@/components/ui/pixel-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   clearRecentStudyViewsAction,
@@ -72,7 +71,7 @@ function StudyActivityCard({
   };
 }) {
   return (
-    <Card className="p-4">
+    <article className="border-b border-divider bg-surface px-4 py-4 last:border-b-0">
       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-muted">
         <span>
           {study.journal} &bull; {study.publication_year}
@@ -96,7 +95,7 @@ function StudyActivityCard({
         </Badge>
         <Badge variant="muted">Score {study.quality_score}</Badge>
       </div>
-    </Card>
+    </article>
   );
 }
 
@@ -214,7 +213,7 @@ export function ProfileActivityLists({
   const commentListContent = (
     <div className="space-y-3">
       {comments.length === 0 ? (
-        <Card className="p-6 text-center">
+        <div className="rounded-sm border border-divider bg-surface p-6 text-center">
           <p className="font-display text-base font-bold text-ink">
             No comments yet
           </p>
@@ -223,32 +222,37 @@ export function ProfileActivityLists({
               ? "Your study discussion comments will appear here once you join a thread."
               : "This community member has not posted any public comments yet."}
           </p>
-        </Card>
+        </div>
       ) : (
-        comments.map((item) => (
-          <Card key={item.id} className="p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-muted">
-              <span>
-                {item.study.journal} &bull; {item.study.publication_year}
-              </span>
-              <time dateTime={item.created_at}>
-                {formatActivityDate(item.created_at)}
-              </time>
-            </div>
-            <h3 className="mt-1 font-display text-base font-bold leading-snug text-ink">
-              <Link
-                href={`/study/${item.study_id}#discussion`}
-                className="inline-flex items-baseline gap-1 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
-              >
-                <span>{item.study.title}</span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 translate-y-0.5" />
-              </Link>
-            </h3>
-            <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-ink">
-              {item.body_excerpt}
-            </p>
-          </Card>
-        ))
+        <div className="rounded-sm border border-divider bg-surface">
+          {comments.map((item) => (
+            <article
+              key={item.id}
+              className="border-b border-divider px-4 py-4 last:border-b-0"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-muted">
+                <span>
+                  {item.study.journal} &bull; {item.study.publication_year}
+                </span>
+                <time dateTime={item.created_at}>
+                  {formatActivityDate(item.created_at)}
+                </time>
+              </div>
+              <h3 className="mt-1 font-display text-base font-bold leading-snug text-ink">
+                <Link
+                  href={`/study/${item.study_id}#discussion`}
+                  className="inline-flex items-baseline gap-1 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
+                >
+                  <span>{item.study.title}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 translate-y-0.5" />
+                </Link>
+              </h3>
+              <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-ink">
+                {item.body_excerpt}
+              </p>
+            </article>
+          ))}
+        </div>
       )}
 
       {commentsError && (
@@ -278,7 +282,7 @@ export function ProfileActivityLists({
   const upvotesListContent = (
     <div className="space-y-3">
       {upvotes.length === 0 ? (
-        <Card className="p-6 text-center">
+        <div className="rounded-sm border border-divider bg-surface p-6 text-center">
           <p className="font-display text-base font-bold text-ink">
             No upvoted studies yet
           </p>
@@ -294,17 +298,19 @@ export function ProfileActivityLists({
               </Button>
             </div>
           )}
-        </Card>
+        </div>
       ) : (
-        upvotes.map((item) => (
-          <StudyActivityCard
-            key={item.study_id}
-            studyId={item.study_id}
-            timestampLabel="Upvoted"
-            timestampIso={item.voted_at}
-            study={item.study}
-          />
-        ))
+        <div className="rounded-sm border border-divider bg-surface">
+          {upvotes.map((item) => (
+            <StudyActivityCard
+              key={item.study_id}
+              studyId={item.study_id}
+              timestampLabel="Upvoted"
+              timestampIso={item.voted_at}
+              study={item.study}
+            />
+          ))}
+        </div>
       )}
 
       {upvotesError && (
@@ -366,7 +372,7 @@ export function ProfileActivityLists({
       )}
 
       {recentViews.length === 0 ? (
-        <Card className="p-6 text-center">
+        <div className="rounded-sm border border-divider bg-surface p-6 text-center">
           <p className="font-display text-base font-bold text-ink">
             No recently viewed studies yet
           </p>
@@ -375,17 +381,19 @@ export function ProfileActivityLists({
               ? "Study views are only recorded when Recently Viewed Studies visibility is set to Friends Only or Public."
               : "This community member has no recently viewed studies recorded."}
           </p>
-        </Card>
+        </div>
       ) : (
-        recentViews.map((item) => (
-          <StudyActivityCard
-            key={item.study_id}
-            studyId={item.study_id}
-            timestampLabel="Viewed"
-            timestampIso={item.viewed_at}
-            study={item.study}
-          />
-        ))
+        <div className="rounded-sm border border-divider bg-surface">
+          {recentViews.map((item) => (
+            <StudyActivityCard
+              key={item.study_id}
+              studyId={item.study_id}
+              timestampLabel="Viewed"
+              timestampIso={item.viewed_at}
+              study={item.study}
+            />
+          ))}
+        </div>
       )}
     </div>
   );

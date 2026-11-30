@@ -1,6 +1,9 @@
 import { getFeedStudies } from "@/lib/queries/studies";
 import { getTopAuraUsers } from "@/lib/queries/social";
 import { FeedClient } from "@/components/feed/feed-client";
+import { FeedFilterProvider } from "@/components/feed/feed-filter-context";
+import { FilterBar } from "@/components/feed/filter-bar";
+import { BrandLogo } from "@/components/layout/brand-logo";
 import { TopUsersRail } from "@/components/social/top-users-rail";
 
 export const revalidate = 3600;
@@ -12,27 +15,50 @@ export default async function HomePage() {
   ]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="space-y-1">
-          <p className="font-pixel text-[11px] font-bold uppercase tracking-wider text-muted">
-            QUEST BOARD • DAILY RESEARCH
-          </p>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-            Daily Resistance-Training Research
-          </h1>
-        </div>
-        <p className="font-mono text-xs text-muted">
-          Primary literature • Deterministic evidence scoring
-        </p>
-      </div>
+    <FeedFilterProvider initialTotalCount={studies.length}>
+      <div className="space-y-8">
+        <section
+          aria-label="SBL News Research Lab"
+          className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] -mt-6 w-screen overflow-hidden bg-canvas"
+        >
+          <img
+            src="/img/space.png"
+            alt="SBL News pixel-art space research backdrop"
+            className="pixelated absolute inset-0 h-full w-full object-cover object-center select-none"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent to-canvas"
+          />
+          <div className="relative z-10 mx-auto flex max-w-5xl flex-col items-center px-4 pb-14 pt-8 text-center sm:px-6 sm:pb-16 sm:pt-12">
+            <BrandLogo size="xl" className="mb-4" />
+            <h1
+              className="font-pixel text-4xl font-bold uppercase leading-none tracking-tight text-[#F8FAFC] sm:text-6xl"
+              style={{ textShadow: "6px 6px 0px #000000" }}
+            >
+              SBL NEWS
+            </h1>
+            <p
+              className="mt-3 font-pixel text-[11px] uppercase tracking-widest text-[#CBD5E1] sm:text-xs"
+              style={{ textShadow: "2px 2px 0px #000000" }}
+            >
+              DAILY RESISTANCE-TRAINING RESEARCH
+            </p>
+            <div className="mx-auto mt-6 w-full max-w-3xl text-left">
+              <FilterBar mode="search-only" />
+            </div>
+          </div>
+        </section>
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <TopUsersRail users={topUsers} />
-        <div className="min-w-0">
-          <FeedClient initialStudies={studies} />
+        <div className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] w-screen">
+          <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-12">
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[280px_minmax(0,1fr)]">
+              <TopUsersRail users={topUsers} />
+              <FeedClient initialStudies={studies} />
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+    </FeedFilterProvider>
   );
 }

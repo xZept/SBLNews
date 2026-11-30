@@ -103,46 +103,45 @@ export function AskAiOAuthPrompt({
     <div
       role="region"
       aria-label="Sign in for Ask AI literature synthesis"
-      className="rpg-dialog-frame rounded-sm border-2 border-border bg-surface p-4"
+      className="rpg-dialog-frame rounded-sm border-2 border-hud-border bg-surface p-4"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border-2 border-border bg-accent text-accent-ink shadow-control">
-            <Lock className="h-4 w-4" aria-hidden="true" />
-          </div>
-          <div className="space-y-1">
-            <p className="font-pixel text-[10px] font-bold uppercase tracking-wider text-muted">
-              QUEST GATE • OAUTH REQUIRED
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-display text-base font-bold text-ink">
-                Sign in to use Ask AI Synthesis
-              </h3>
-              <span className="inline-flex items-center gap-1 rounded-sm border-[1.5px] border-border bg-canvas px-2 py-0.5 font-mono text-[11px] font-bold text-ink">
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
-                10 FREE / DAY
-              </span>
-            </div>
-            <p className="max-w-[68ch] text-sm text-muted">
-              Signed-in members get 10 free citation-grounded AI literature
-              syntheses per day. Standard keyword, semantic, and filter search
-              remains 100% public and unlimited.
-            </p>
-          </div>
+      <div className="mb-3 flex items-center justify-between gap-2 rounded-sm border-2 border-accent-ink bg-accent px-3 py-1.5 text-accent-ink">
+        <div className="flex items-center gap-2">
+          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="font-pixel text-[11px] font-bold uppercase tracking-wider">
+            QUEST GATE • OAUTH REQUIRED
+          </span>
         </div>
-        {onDismiss && (
-          <button
-            type="button"
-            onClick={onDismiss}
-            aria-label="Close sign-in prompt"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border-[1.5px] border-border bg-canvas text-ink hover:bg-surface cursor-pointer"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-sm border-[1.5px] border-accent-ink bg-surface px-2 py-0.5 font-mono text-[11px] font-bold text-ink">
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            10 FREE / DAY
+          </span>
+          {onDismiss && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label="Close sign-in prompt"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border-[1.5px] border-accent-ink bg-surface text-ink hover:bg-canvas cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2.5 pl-0 sm:pl-12">
+      <div className="space-y-1.5">
+        <h3 className="font-pixel text-sm font-bold uppercase tracking-wide text-ink sm:text-base">
+          Sign in to use Ask AI Synthesis
+        </h3>
+        <p className="max-w-[68ch] text-sm leading-relaxed text-body">
+          Signed-in members get 10 free citation-grounded AI literature
+          syntheses per day. Standard keyword, semantic, and filter search
+          remains 100% public and unlimited.
+        </p>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2.5">
         <Button
           type="button"
           variant="primary"

@@ -24,7 +24,16 @@ describe("HybridSearchSchema", () => {
     expect(parsed.study_design).toBeUndefined();
     expect(parsed.min_duration_weeks).toBeUndefined();
     expect(parsed.trained_only).toBeUndefined();
-    expect(parsed.limit).toBe(20);
+    expect(parsed.limit).toBe(48);
+    expect(parsed.page).toBe(1);
+  });
+
+  it("coerces and clamps invalid or out-of-bounds page values gracefully", () => {
+    expect(HybridSearchSchema.parse({ page: "0" }).page).toBe(1);
+    expect(HybridSearchSchema.parse({ page: "-3" }).page).toBe(1);
+    expect(HybridSearchSchema.parse({ page: "abc" }).page).toBe(1);
+    expect(HybridSearchSchema.parse({ page: "2" }).page).toBe(2);
+    expect(HybridSearchSchema.parse({ page: "999" }).page).toBe(999);
   });
 
   it("accepts queries up to 300 characters and rejects queries exceeding 300 characters", () => {

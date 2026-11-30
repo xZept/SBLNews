@@ -3,7 +3,6 @@ import { ConsensusDriftCard } from "@/components/admin/consensus-drift-card";
 import { PendingStudiesTable } from "@/components/admin/pending-studies-table";
 import { SecondaryCommentaryForm } from "@/components/admin/secondary-commentary-form";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import { getPendingReviewQueue } from "@/lib/queries/admin";
 import { requireAdminPage } from "@/lib/supabase/admin-guard";
 
@@ -15,14 +14,14 @@ export default async function AdminReviewPage() {
     await getPendingReviewQueue();
 
   return (
-    <div className="space-y-8">
-      <header className="space-y-1.5 border-b-2 border-border pb-4">
+    <div className="mx-auto max-w-4xl space-y-8">
+      <header className="space-y-1.5 border-b border-divider pb-4">
         <p className="font-pixel text-[11px] font-bold uppercase tracking-wider text-muted">
           GUILD MODERATION • HITL QUEUE
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-            Moderation &amp; Consensus Drift Queue
+          <h1 className="font-pixel text-lg font-bold uppercase tracking-wider text-ink sm:text-xl">
+            MODERATION &amp; CONSENSUS DRIFT QUEUE
           </h1>
           <Badge variant="accent" className="gap-1">
             <ShieldCheck className="h-3.5 w-3.5" />
@@ -41,9 +40,9 @@ export default async function AdminReviewPage() {
         <div className="flex items-center justify-between">
           <h2
             id="drift-heading"
-            className="font-display text-xl font-bold text-ink"
+            className="font-pixel text-sm font-bold uppercase tracking-wider text-ink"
           >
-            Consensus Drift Alerts
+            CONSENSUS DRIFT ALERTS
           </h2>
           <Badge variant={pendingAlerts.length > 0 ? "trained" : "muted"}>
             {pendingAlerts.length} Pending
@@ -51,11 +50,11 @@ export default async function AdminReviewPage() {
         </div>
 
         {pendingAlerts.length === 0 ? (
-          <Card className="p-6 text-center">
+          <div className="rounded-sm border border-divider bg-surface p-6 text-center">
             <p className="font-mono text-sm font-semibold text-ink">
               No pending Consensus Drift alerts.
             </p>
-          </Card>
+          </div>
         ) : (
           <div className="space-y-4">
             {pendingAlerts.map((alert) => (
@@ -69,9 +68,9 @@ export default async function AdminReviewPage() {
         <div className="flex items-center justify-between">
           <h2
             id="pending-studies-heading"
-            className="font-display text-xl font-bold text-ink"
+            className="font-pixel text-sm font-bold uppercase tracking-wider text-ink"
           >
-            Pending Studies Queue
+            PENDING STUDIES QUEUE
           </h2>
           <Badge variant={pendingStudies.length > 0 ? "rct" : "muted"}>
             {pendingStudies.length} Pending
@@ -84,9 +83,9 @@ export default async function AdminReviewPage() {
       <section aria-labelledby="commentary-heading" className="space-y-4">
         <h2
           id="commentary-heading"
-          className="font-display text-xl font-bold text-ink"
+          className="font-pixel text-sm font-bold uppercase tracking-wider text-ink"
         >
-          Attach Secondary Creator Commentary
+          ATTACH COMMENTARY
         </h2>
         <SecondaryCommentaryForm studies={recentPublishedStudies} />
       </section>

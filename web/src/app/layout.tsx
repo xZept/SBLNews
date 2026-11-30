@@ -98,14 +98,14 @@ export default function RootLayout({
       className={`${spaceGrotesk.variable} ${silkscreen.variable} ${inter.variable} ${jetbrainsMono.variable}`}
     >
       <head>
-        <meta name="color-scheme" content="light" />
+        <meta name="color-scheme" content="dark" />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{if(localStorage.getItem("sbl_theme")==="dark"){document.documentElement.dataset.theme="dark";var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content="dark";}}catch(e){}})();`,
+            __html: `(function(){try{var t=localStorage.getItem("sbl_theme")==="light"?"light":"dark";document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content=t;}catch(e){document.documentElement.dataset.theme="dark";}})();`,
           }}
         />
       </head>
-      <body className="min-h-screen bg-canvas font-sans text-ink antialiased">
+      <body className="min-h-screen overflow-x-clip bg-canvas font-sans text-ink antialiased">
         <AccountProfileProvider>
           <SocialDrawerProvider>
             <TopNav />

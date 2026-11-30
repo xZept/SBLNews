@@ -23,7 +23,7 @@ export function MetadataBreakdown({
 
   return (
     <Card variant="dialog" className="p-5 sm:p-6">
-      <div className="mb-3 border-b-2 border-border/15 pb-2">
+      <div className="mb-3 border-b border-divider pb-2">
         <span className="font-pixel text-[10px] font-bold uppercase tracking-wider text-muted">
           STUDY DOSSIER • EVIDENCE RECORD
         </span>
@@ -107,8 +107,8 @@ export function MetadataBreakdown({
       </div>
 
       {/* Structured Metadata Grid */}
-      <dl className="mt-6 grid grid-cols-1 gap-3 border-t-2 border-border/15 pt-5 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-sm border-[1.5px] border-border bg-canvas p-3">
+      <dl className="mt-6 grid grid-cols-1 gap-3 border-t border-divider pt-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-sm border border-divider bg-canvas p-3">
           <dt className="font-mono text-[11px] font-semibold uppercase text-muted">
             Population
           </dt>
@@ -117,7 +117,7 @@ export function MetadataBreakdown({
           </dd>
         </div>
 
-        <div className="rounded-sm border-[1.5px] border-border bg-canvas p-3">
+        <div className="rounded-sm border border-divider bg-canvas p-3">
           <dt className="font-mono text-[11px] font-semibold uppercase text-muted">
             Sample Size (n)
           </dt>
@@ -126,7 +126,7 @@ export function MetadataBreakdown({
           </dd>
         </div>
 
-        <div className="rounded-sm border-[1.5px] border-border bg-canvas p-3">
+        <div className="rounded-sm border border-divider bg-canvas p-3">
           <dt className="font-mono text-[11px] font-semibold uppercase text-muted">
             Duration
           </dt>
@@ -137,7 +137,7 @@ export function MetadataBreakdown({
           </dd>
         </div>
 
-        <div className="rounded-sm border-[1.5px] border-border bg-canvas p-3">
+        <div className="rounded-sm border border-divider bg-canvas p-3">
           <dt className="font-mono text-[11px] font-semibold uppercase text-muted">
             Primary Outcome
           </dt>
@@ -162,7 +162,7 @@ export function MetadataBreakdown({
       )}
 
       {/* Primary Source Action */}
-      <div className="mt-6 flex flex-wrap items-center gap-3 border-t-2 border-border/15 pt-4">
+      <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-divider pt-4">
         <a
           href={study.primary_url}
           target="_blank"

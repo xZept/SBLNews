@@ -440,8 +440,8 @@ export function AiSearchWorkspace({
 
   return (
     <div className="space-y-4">
-      <Card className="p-4 sm:p-5">
-        <div className="mb-3 flex items-center justify-between border-b-2 border-border/15 pb-2">
+      <Card className="border-2 border-hud-border bg-surface p-4 shadow-card sm:p-5">
+        <div className="mb-3 flex items-center justify-between border-b-2 border-divider pb-2">
           <span className="font-pixel text-[10px] font-bold uppercase tracking-wider text-muted">
             SEARCH DECK • QUERY &amp; SYNTHESIS
           </span>
@@ -479,19 +479,23 @@ export function AiSearchWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" variant="primary" className="gap-1.5">
+              <Button
+                type="submit"
+                variant="arcade"
+                className="gap-1.5 font-pixel text-xs uppercase tracking-wider"
+              >
                 <Search className="h-4 w-4" aria-hidden="true" />
-                <span>Search</span>
+                <span>SEARCH</span>
               </Button>
 
               <button
                 type="button"
                 onClick={handleAskAiClick}
                 disabled={synthesis.isStreaming}
-                className="inline-flex h-10 items-center gap-1.5 rounded-sm border-2 border-border bg-accent px-3.5 font-mono text-xs font-bold text-accent-ink shadow-control transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-60 cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-sm border-2 border-hud-border bg-accent px-3.5 font-pixel text-xs font-bold uppercase tracking-wider text-accent-ink shadow-control transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:opacity-60 cursor-pointer"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{synthesis.isStreaming ? "Synthesizing..." : "Ask AI"}</span>
+                <span>{synthesis.isStreaming ? "SYNTHESIZING..." : "ASK AI"}</span>
               </button>
 
               {profile && quota && (

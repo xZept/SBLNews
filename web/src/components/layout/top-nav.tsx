@@ -53,15 +53,15 @@ export function TopNav() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b-2 border-border bg-surface">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+    <header className="sticky top-0 z-40 border-b border-divider bg-canvas">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
         <div className="flex items-center gap-6">
           <Link
             href="/"
-            className="flex items-center gap-2 font-pixel text-base font-bold tracking-tight text-ink sm:text-lg"
+            className="flex items-center gap-2 font-pixel text-sm font-bold tracking-tight text-ink sm:text-base"
           >
             <BrandLogo size="sm" />
-            <span>SBL News</span>
+            <span>SBL NEWS</span>
           </Link>
 
           <nav
@@ -78,10 +78,10 @@ export function TopNav() {
                   key={link.href}
                   href={link.href}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-sm border-[1.5px] px-3 py-1 font-display text-sm font-bold transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px]",
+                    "inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 font-pixel text-[11px] font-bold uppercase tracking-wider transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px]",
                     isActive
-                      ? "border-border bg-accent text-accent-ink shadow-control"
-                      : "border-transparent text-ink hover:border-border hover:bg-canvas"
+                      ? "border-accent-ink bg-accent text-accent-ink shadow-control"
+                      : "border-transparent text-muted hover:border-divider hover:bg-surface hover:text-ink"
                   )}
                 >
                   {link.label}
@@ -93,7 +93,7 @@ export function TopNav() {
 
         <div className="flex items-center gap-2">
           {loading ? (
-            <div className="h-9 w-9" aria-hidden="true" />
+            <div className="h-8 w-8" aria-hidden="true" />
           ) : profile ? (
             <div className="flex items-center gap-2">
               <button
@@ -105,11 +105,11 @@ export function TopNav() {
                     : "Open Friends and Chat"
                 }
                 onClick={() => openDrawer("friends")}
-                className="relative inline-flex h-9 w-9 items-center justify-center rounded-sm border-2 border-border bg-surface text-ink shadow-control transition-transform duration-75 hover:bg-canvas active:translate-x-[2px] active:translate-y-[2px] active:shadow-none cursor-pointer"
+                className="relative inline-flex h-8 w-8 items-center justify-center rounded-sm border-[1.5px] border-divider bg-surface text-ink transition-transform duration-75 hover:border-border active:translate-x-[2px] active:translate-y-[2px] cursor-pointer"
               >
                 <MessageSquare className="h-4 w-4" />
                 {counts.totalBadge > 0 && (
-                  <span className="absolute -right-1.5 -top-1.5 inline-flex min-w-[1.15rem] items-center justify-center rounded-sm border-[1.5px] border-border bg-accent px-1 font-mono text-[10px] font-bold leading-tight text-accent-ink">
+                  <span className="absolute -right-1.5 -top-1.5 inline-flex min-w-[1.1rem] items-center justify-center rounded-sm border-[1.5px] border-accent-ink bg-accent px-1 font-mono text-[10px] font-bold leading-tight text-accent-ink">
                     {counts.totalBadge > 99 ? "99+" : counts.totalBadge}
                   </span>
                 )}
@@ -143,7 +143,7 @@ export function TopNav() {
       {/* Mobile navigation strip */}
       <nav
         aria-label="Mobile navigation"
-        className="flex items-center gap-1 overflow-x-auto border-t-2 border-border bg-canvas px-4 py-2 md:hidden"
+        className="flex items-center gap-1 overflow-x-auto border-t border-divider bg-canvas px-4 py-2 md:hidden"
       >
         {NAV_LINKS.map((link) => {
           const isActive =
@@ -155,10 +155,10 @@ export function TopNav() {
               key={link.href}
               href={link.href}
               className={cn(
-                "shrink-0 rounded-sm border-[1.5px] px-2.5 py-1 font-display text-xs font-bold",
+                "shrink-0 rounded-sm border px-2.5 py-1 font-pixel text-[11px] font-bold uppercase tracking-wider",
                 isActive
-                  ? "border-border bg-accent text-accent-ink shadow-control"
-                  : "border-transparent bg-surface text-ink"
+                  ? "border-accent-ink bg-accent text-accent-ink shadow-control"
+                  : "border-transparent bg-surface text-muted hover:text-ink"
               )}
             >
               {link.label}

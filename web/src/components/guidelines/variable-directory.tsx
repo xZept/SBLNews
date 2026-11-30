@@ -2,13 +2,13 @@ import Link from "next/link";
 import { ArrowUpRight, BookOpen, History } from "@/components/ui/pixel-icons";
 import { Badge } from "@/components/ui/badge";
 import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import type { EvidenceGradeType } from "@/lib/queries/projections";
+  PixelEmblemTile,
+  type PixelEmblemIcon,
+} from "@/components/ui/pixel-emblem-tile";
+import type {
+  EvidenceGradeType,
+  GuidelineHubType,
+} from "@/lib/queries/projections";
 import type { GuidelineWithAnchors } from "@/lib/queries/guidelines";
 import { orderChangelogEntries } from "@/lib/queries/changelog";
 
@@ -22,6 +22,20 @@ function gradeBadgeVariant(grade: EvidenceGradeType) {
       return "trained" as const;
     case "D":
       return "abstract" as const;
+  }
+}
+
+function getVariableTileStyle(hub: GuidelineHubType): {
+  bgClassName: string;
+  icon: PixelEmblemIcon;
+} {
+  switch (hub) {
+    case "Hypertrophy":
+      return { bgClassName: "bg-badge-meta", icon: "barbell" };
+    case "Maximal Strength":
+      return { bgClassName: "bg-badge-rct", icon: "lightning" };
+    case "Recovery & Nutrition":
+      return { bgClassName: "bg-badge-fulltext", icon: "recovery" };
   }
 }
 
@@ -43,90 +57,97 @@ export function VariableDirectory({ guidelines }: VariableDirectoryProps) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2
           id="variable-directory-heading"
-          className="font-display text-xl font-bold tracking-tight text-ink"
+          className="font-pixel text-base sm:text-lg font-bold uppercase tracking-wider text-ink"
         >
-          Indexed Training Variables
+          INDEXED VARIABLES
         </h2>
-        <span className="font-mono text-xs text-muted">
+        <span className="font-mono text-xs uppercase tracking-wider text-muted">
           {guidelines.length} ACTIVE VARIABLES · ANCHORED TO META-ANALYSES
         </span>
       </div>
 
       {guidelines.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center">
-            <p className="font-display text-base font-bold text-ink">
-              No training guidelines published yet.
-            </p>
-            <p className="mx-auto mt-1 max-w-[65ch] text-sm text-muted">
-              Run the initial Supabase guideline seed migration to populate the
-              Living Evidence Matrix.
-            </p>
-          </CardContent>
-        </Card>
+        <div className="border-b border-divider bg-surface/40 py-8 text-center">
+          <p className="font-pixel text-sm font-bold uppercase text-ink">
+            No training guidelines published yet.
+          </p>
+          <p className="mx-auto mt-1 max-w-[65ch] text-sm text-body">
+            Run the initial Supabase guideline seed migration to populate the
+            Living Evidence Matrix.
+          </p>
+        </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
           {guidelines.map((guideline) => {
             const orderedChangelog = orderChangelogEntries(guideline.changelog);
             const latestChange = orderedChangelog[0] ?? null;
             const earlierChanges = orderedChangelog.slice(1);
+            const tileStyle = getVariableTileStyle(guideline.hub);
 
             return (
-              <Card
+              <article
                 key={guideline.id}
                 id={`var-${guideline.slug}`}
-                className="flex scroll-mt-20 flex-col justify-between"
+                className="flex scroll-mt-20 flex-col justify-between bg-surface/40 border-b border-divider pb-5"
               >
                 <div>
-                  <CardHeader className="space-y-2 pb-3">
+                  <PixelEmblemTile
+                    size="guideline"
+                    bgClassName={tileStyle.bgClassName}
+                    icon={tileStyle.icon}
+                  />
+
+                  <div className="space-y-3 px-4 pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <Badge variant="muted" className="text-[11px]">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-muted">
                         {guideline.hub}
-                      </Badge>
+                      </span>
                       <Badge variant={gradeBadgeVariant(guideline.evidence_grade)}>
-                        Grade {guideline.evidence_grade}
+                        GRADE {guideline.evidence_grade}
                       </Badge>
                     </div>
-                    <CardTitle className="text-base leading-snug">
+
+                    <h3 className="font-pixel text-sm font-bold uppercase leading-snug tracking-wide text-ink">
                       {guideline.variable_name}
-                    </CardTitle>
-                    <div className="rounded-sm border-[1.5px] border-accent-ink bg-accent px-2.5 py-1.5 font-mono text-xs font-semibold text-accent-ink">
+                    </h3>
+
+                    <div className="border-l-2 border-accent pl-2.5 font-mono text-xs font-semibold text-accent">
                       {guideline.practical_prescription}
                     </div>
-                  </CardHeader>
 
-                  <CardContent className="space-y-4 pb-4">
-                    <p className="max-w-[65ch] text-sm leading-relaxed text-ink">
+                    <p className="max-w-[65ch] text-sm leading-relaxed text-body">
                       {guideline.consensus_summary}
                     </p>
 
-                    <div className="space-y-2">
+                    <div className="space-y-2 pt-1">
                       <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-muted">
                         <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Anchor Citations ({guideline.anchorStudies.length})</span>
+                        <span>
+                          Anchor Citations ({guideline.anchorStudies.length})
+                        </span>
                       </div>
 
                       {guideline.anchorStudies.length === 0 ? (
-                        <p className="rounded-sm border-[1.5px] border-border bg-canvas px-2.5 py-2 font-mono text-[11px] text-muted">
+                        <p className="font-mono text-[11px] text-muted">
                           Baseline consensus seeded — awaiting linked anchor
                           meta-analysis.
                         </p>
                       ) : (
-                        <ul className="space-y-1.5">
+                        <ul className="divide-y divide-divider border-t border-divider">
                           {guideline.anchorStudies.map((study) => (
                             <li key={study.id}>
                               <Link
                                 href={`/study/${study.id}`}
-                                className="group flex items-start justify-between gap-2 rounded-sm border-[1.5px] border-border bg-canvas px-2.5 py-1.5 text-xs hover:border-accent-ink hover:bg-accent"
+                                className="group flex items-start justify-between gap-2 py-2 text-xs transition-colors hover:text-accent"
                               >
-                                <span className="line-clamp-2 font-medium text-ink group-hover:text-accent-ink">
+                                <span className="line-clamp-2 font-medium text-ink group-hover:text-accent">
                                   {study.title}
-                                  <span className="ml-1 font-mono text-[11px] text-muted group-hover:text-accent-ink">
+                                  <span className="ml-1 font-mono text-[11px] text-muted">
                                     ({study.publication_year})
                                   </span>
                                 </span>
                                 <ArrowUpRight
-                                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink group-hover:text-accent-ink"
+                                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted group-hover:text-accent"
                                   aria-hidden="true"
                                 />
                               </Link>
@@ -135,10 +156,10 @@ export function VariableDirectory({ guidelines }: VariableDirectoryProps) {
                         </ul>
                       )}
                     </div>
-                  </CardContent>
+                  </div>
                 </div>
 
-                <CardFooter className="flex-col items-start gap-2 border-t-2 border-border bg-canvas px-5 py-3">
+                <footer className="mt-4 flex flex-col items-start gap-2 border-t border-divider px-4 pt-3">
                   <div className="flex w-full items-center justify-between gap-2 font-mono text-[11px] text-muted">
                     <span className="inline-flex items-center gap-1 font-semibold text-ink">
                       <History className="h-3 w-3" aria-hidden="true" />
@@ -148,8 +169,8 @@ export function VariableDirectory({ guidelines }: VariableDirectoryProps) {
                   </div>
 
                   {latestChange ? (
-                    <div className="w-full space-y-1 text-xs text-muted">
-                      <p className="leading-snug text-ink">
+                    <div className="w-full space-y-1 text-xs text-body">
+                      <p className="leading-snug">
                         <span className="mr-1.5 font-mono text-[11px] font-semibold text-muted">
                           [{formatIsoDate(latestChange.updated_at)}]
                         </span>
@@ -158,7 +179,7 @@ export function VariableDirectory({ guidelines }: VariableDirectoryProps) {
                       {latestChange.study_id && (
                         <Link
                           href={`/study/${latestChange.study_id}`}
-                          className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-ink underline underline-offset-2 hover:bg-accent hover:text-accent-ink"
+                          className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-accent underline underline-offset-2 hover:text-ink"
                         >
                           View trigger study
                           <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
@@ -177,13 +198,13 @@ export function VariableDirectory({ guidelines }: VariableDirectoryProps) {
                         View {earlierChanges.length} earlier{" "}
                         {earlierChanges.length === 1 ? "entry" : "entries"}
                       </summary>
-                      <ul className="mt-2 space-y-1.5 border-l-2 border-border pl-2.5">
+                      <ul className="mt-2 space-y-1.5 border-l border-divider pl-2.5">
                         {earlierChanges.map((entry, idx) => (
                           <li
                             key={`${entry.updated_at}-${idx}`}
-                            className="text-[11px] leading-snug text-muted"
+                            className="text-[11px] leading-snug text-body"
                           >
-                            <span className="mr-1 font-mono font-semibold text-ink">
+                            <span className="mr-1 font-mono font-semibold text-muted">
                               [{formatIsoDate(entry.updated_at)}]
                             </span>
                             {entry.summary}
@@ -192,8 +213,8 @@ export function VariableDirectory({ guidelines }: VariableDirectoryProps) {
                       </ul>
                     </details>
                   )}
-                </CardFooter>
-              </Card>
+                </footer>
+              </article>
             );
           })}
         </div>

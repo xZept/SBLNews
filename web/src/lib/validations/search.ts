@@ -51,7 +51,16 @@ export const HybridSearchSchema = z.object({
   ),
   limit: z.preprocess(
     (val) => (val === "" || val === null || val === undefined ? undefined : val),
-    z.coerce.number().int().min(1).max(50).default(20)
+    z.coerce.number().int().min(1).max(50).default(48)
+  ),
+  page: z.preprocess(
+    (val) => {
+      if (val === "" || val === null || val === undefined) return undefined;
+      const parsed = Number(val);
+      if (!Number.isFinite(parsed) || Math.trunc(parsed) < 1) return 1;
+      return Math.trunc(parsed);
+    },
+    z.number().int().min(1).default(1)
   ),
 });
 

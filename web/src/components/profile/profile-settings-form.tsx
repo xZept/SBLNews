@@ -6,7 +6,6 @@ import { ExternalLink, Moon, Sun } from "@/components/ui/pixel-icons";
 import { useAccountProfile } from "@/components/layout/account-profile-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { updateProfileAction } from "@/lib/actions/profile";
 import type {
@@ -165,11 +164,13 @@ export function ProfileSettingsForm({
 
   return (
     <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
-      <Card>
-        <CardHeader>
-          <CardTitle>Community Identity &amp; Preferences</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <section className="rounded-sm border border-divider bg-surface p-5 text-ink">
+        <div className="mb-5 border-b border-divider pb-3">
+          <h2 className="font-pixel text-xs font-bold uppercase tracking-wider text-ink">
+            Community Identity &amp; Preferences
+          </h2>
+        </div>
+        <div>
           <form onSubmit={handleSubmit} noValidate className="space-y-5">
             <div>
               <label
@@ -299,6 +300,20 @@ export function ProfileSettingsForm({
               >
                 <button
                   type="button"
+                  aria-pressed={theme === "dark"}
+                  onClick={() => void handleThemeToggle("dark")}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 font-mono text-xs font-semibold transition-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border",
+                    theme === "dark"
+                      ? "bg-accent text-accent-ink"
+                      : "text-muted hover:text-ink"
+                  )}
+                >
+                  <Moon className="h-3.5 w-3.5" />
+                  <span>Dark (Default)</span>
+                </button>
+                <button
+                  type="button"
                   aria-pressed={theme === "light"}
                   onClick={() => void handleThemeToggle("light")}
                   className={cn(
@@ -311,28 +326,14 @@ export function ProfileSettingsForm({
                   <Sun className="h-3.5 w-3.5" />
                   <span>Light</span>
                 </button>
-                <button
-                  type="button"
-                  aria-pressed={theme === "dark"}
-                  onClick={() => void handleThemeToggle("dark")}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 font-mono text-xs font-semibold transition-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border",
-                    theme === "dark"
-                      ? "bg-accent text-accent-ink"
-                      : "text-muted hover:text-ink"
-                  )}
-                >
-                  <Moon className="h-3.5 w-3.5" />
-                  <span>Dark</span>
-                </button>
               </div>
               <p className="mt-1.5 font-mono text-xs text-muted">
                 Applies immediately and persists to your account. Signing out
-                reverts to Light Mode.
+                resets to Dark Mode.
               </p>
             </div>
 
-            <div className="space-y-4 border-t-2 border-border/15 pt-4">
+            <div className="space-y-4 border-t border-divider pt-4">
               <div>
                 <span className="mb-1.5 block font-display text-sm font-bold text-ink">
                   Interacted (Upvoted) Studies Visibility
@@ -422,15 +423,17 @@ export function ProfileSettingsForm({
               )}
             </div>
           </form>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {/* Read-only Account Metadata */}
-      <Card className="h-fit">
-        <CardHeader>
-          <CardTitle>Account Details</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <aside className="h-fit rounded-sm border border-divider bg-surface p-5 text-ink">
+        <div className="mb-4 border-b border-divider pb-3">
+          <h2 className="font-pixel text-xs font-bold uppercase tracking-wider text-ink">
+            Account Details
+          </h2>
+        </div>
+        <div className="space-y-4">
           <div>
             <p className="font-mono text-xs font-semibold uppercase tracking-wide text-muted">
               Connected Email
@@ -451,7 +454,7 @@ export function ProfileSettingsForm({
             </div>
           </div>
 
-          <div className="border-t-2 border-border/15 pt-4">
+          <div className="border-t border-divider pt-4">
             <Button asChild variant="secondary" size="sm" className="w-full">
               <Link href={`/profile/${initialProfile.id}`}>
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -459,8 +462,8 @@ export function ProfileSettingsForm({
               </Link>
             </Button>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </aside>
     </div>
   );
 }

@@ -2,18 +2,21 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
-  variant?: "default" | "dialog";
+  variant?: "default" | "dialog" | "flat";
 }
+
+const cardVariantClasses: Record<NonNullable<CardProps["variant"]>, string> = {
+  default: "rounded-sm border-2 border-border bg-surface text-ink shadow-card",
+  dialog:
+    "rounded-sm border-2 border-hud-border bg-surface text-ink rpg-dialog-frame",
+  flat: "rounded-none border-0 border-b border-divider bg-transparent text-ink shadow-none",
+};
 
 const Card = React.forwardRef<HTMLDivElement, CardProps>(
   ({ className, variant = "default", ...props }, ref) => (
     <div
       ref={ref}
-      className={cn(
-        "rounded-sm border-2 border-border bg-surface text-ink",
-        variant === "dialog" ? "rpg-dialog-frame" : "shadow-card",
-        className
-      )}
+      className={cn(cardVariantClasses[variant], className)}
       {...props}
     />
   )

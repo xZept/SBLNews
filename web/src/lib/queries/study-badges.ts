@@ -1,5 +1,6 @@
 import type { BadgeProps } from "@/components/ui/badge";
-import type { StudyDesignType } from "@/lib/queries/projections";
+import type { PixelEmblemIcon } from "@/components/ui/pixel-emblem-tile";
+import type { StudyDesignType, StudySummary } from "@/lib/queries/projections";
 
 const STUDY_DESIGN_LABELS: Record<StudyDesignType, string> = {
   meta_analysis: "Meta-Analysis",
@@ -26,4 +27,63 @@ export function getStudyDesignBadgeVariant(
     return "rct";
   }
   return "default";
+}
+
+export interface StudyEmblemConfig {
+  bgClassName: string;
+  icon: PixelEmblemIcon;
+  label: string;
+}
+
+export function getStudyEmblemConfig(
+  study: Pick<
+    StudySummary,
+    "study_design" | "duration_weeks" | "is_trained_population"
+  >
+): StudyEmblemConfig {
+  const label = formatStudyDesign(study.study_design);
+
+  if (
+    study.study_design === "meta_analysis" ||
+    study.study_design === "systematic_review"
+  ) {
+    return {
+      bgClassName: "bg-badge-meta",
+      icon: "scroll",
+      label,
+    };
+  }
+
+  if (study.study_design === "rct" && (study.duration_weeks ?? 0) >= 8) {
+    return {
+      bgClassName: "bg-badge-rct",
+      icon: "flask",
+      label,
+    };
+  }
+
+  if (study.is_trained_population === true) {
+    return {
+      bgClassName: "bg-badge-trained",
+      icon: "barbell",
+      label,
+    };
+  }
+
+  if (
+    study.study_design === "rct" ||
+    study.study_design === "controlled_trial"
+  ) {
+    return {
+      bgClassName: "bg-badge-rct",
+      icon: "flask",
+      label,
+    };
+  }
+
+  return {
+    bgClassName: "bg-badge-neutral",
+    icon: "document",
+    label,
+  };
 }

@@ -76,7 +76,7 @@ export function ConsensusDriftCard({
   return (
     <Card variant="dialog" className="p-4 sm:p-5">
       <div className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/15 pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-divider pb-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="trained" className="gap-1">
@@ -101,7 +101,7 @@ export function ConsensusDriftCard({
         </div>
 
         {alert.trigger_study && (
-          <div className="rounded-md border-2 border-border bg-canvas p-3">
+          <div className="rounded-sm border border-divider bg-canvas p-3">
             <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted">
               <span className="font-semibold text-ink">Trigger Study:</span>
               <span>{formatStudyDesign(alert.trigger_study.study_design)}</span>

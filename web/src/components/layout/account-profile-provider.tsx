@@ -11,7 +11,7 @@ import type {
 import {
   THEME_STORAGE_KEY,
   applyThemeToDocument,
-  clearStoredThemeAndResetToLight,
+  clearStoredThemeAndResetToDefault,
 } from "@/lib/theme";
 
 interface AccountProfileContextValue {
@@ -50,7 +50,7 @@ export function AccountProfileProvider({
   const [profile, setProfile] = React.useState<AccountProfile | null>(null);
   const [email, setEmail] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState<boolean>(true);
-  const [theme, setTheme] = React.useState<ThemePreferenceType>("light");
+  const [theme, setTheme] = React.useState<ThemePreferenceType>("dark");
 
   const refreshAccountProfile = React.useCallback(async () => {
     const supabase = createClient();
@@ -62,8 +62,8 @@ export function AccountProfileProvider({
     if (authError || !user) {
       setProfile(null);
       setEmail(null);
-      setTheme("light");
-      clearStoredThemeAndResetToLight();
+      setTheme("dark");
+      clearStoredThemeAndResetToDefault();
       setLoading(false);
       return;
     }
@@ -101,8 +101,8 @@ export function AccountProfileProvider({
       if (event === "SIGNED_OUT") {
         setProfile(null);
         setEmail(null);
-        setTheme("light");
-        clearStoredThemeAndResetToLight();
+        setTheme("dark");
+        clearStoredThemeAndResetToDefault();
         setLoading(false);
         return;
       }
@@ -127,7 +127,7 @@ export function AccountProfileProvider({
         return;
       }
       const nextTheme: ThemePreferenceType =
-        event.newValue === "dark" ? "dark" : "light";
+        event.newValue === "light" ? "light" : "dark";
       setTheme(nextTheme);
       applyThemeToDocument(nextTheme, false);
     }
@@ -167,8 +167,8 @@ export function AccountProfileProvider({
     await supabase.auth.signOut();
     setProfile(null);
     setEmail(null);
-    setTheme("light");
-    clearStoredThemeAndResetToLight();
+    setTheme("dark");
+    clearStoredThemeAndResetToDefault();
     router.refresh();
   }, [router]);
 

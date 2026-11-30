@@ -67,7 +67,7 @@ export function TopUsersRail({ users }: TopUsersRailProps) {
   const mobileListId = React.useId();
 
   return (
-    <aside aria-label="Top contributors by Aura" className="min-w-0">
+    <aside aria-label="Top contributors by Aura" className="min-w-0 lg:sticky lg:top-20">
       {/* Mobile (< lg): Compact collapsible strip */}
       <div className="lg:hidden">
         <Card className="p-3">
@@ -103,8 +103,8 @@ export function TopUsersRail({ users }: TopUsersRailProps) {
         </Card>
       </div>
 
-      {/* Desktop (lg+): Sticky 260px left rail */}
-      <div className="hidden lg:block lg:w-[260px] lg:shrink-0 lg:sticky lg:top-20">
+      {/* Desktop (lg+): Sticky 260px/280px left rail */}
+      <div className="hidden lg:block lg:w-[260px] xl:w-[280px] lg:shrink-0 lg:sticky lg:top-20">
         <Card className="p-4">
           <div className="mb-3 flex items-center justify-between gap-2 border-b-2 border-border/15 pb-2.5">
             <div className="flex items-center gap-2">

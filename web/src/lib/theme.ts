@@ -32,9 +32,9 @@ export function applyThemeToDocument(
 
 /**
  * Clear the browser's stored theme preference and immediately revert the active
- * DOM theme to Light Mode (used on sign-out without mutating `profiles.theme_preference`).
+ * DOM theme to the default Dark Mode (used on sign-out without mutating `profiles.theme_preference`).
  */
-export function clearStoredThemeAndResetToLight(): void {
+export function clearStoredThemeAndResetToDefault(): void {
   if (typeof window !== "undefined") {
     try {
       window.localStorage.removeItem(THEME_STORAGE_KEY);
@@ -43,5 +43,5 @@ export function clearStoredThemeAndResetToLight(): void {
     }
   }
 
-  applyThemeToDocument("light", false);
+  applyThemeToDocument("dark", false);
 }

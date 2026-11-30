@@ -22,25 +22,27 @@ function collectSourceFiles(dir: string): string[] {
 }
 
 describe("16-bit retro-RPG Neo-Brutalist design system audit (008-ui-refactorization)", () => {
-  it("defines Light/Dark Neo-Brutalist Sky Blue tokens, Silkscreen pixel font, and .rpg-dialog-frame in globals.css", () => {
+  it("defines Deep-Void Dark default & Light Mode Neo-Brutalist Sky Blue tokens, Silkscreen pixel font, and .rpg-dialog-frame in globals.css", () => {
     const css = readFileSync(path.join(SRC_ROOT, "app", "globals.css"), "utf8");
 
     expect(css).toContain("--color-*: initial;");
+    // Default Deep-Void Dark Mode tokens (Constitution v1.4.0)
+    expect(css).toContain(':root[data-theme="dark"]');
+    expect(css).toContain("--color-canvas: #070A12;");
+    expect(css).toContain("--color-surface: #0F172A;");
+    expect(css).toContain("--color-divider: #1E293B;");
+    expect(css).toContain("--color-ink: #F8FAFC;");
+    expect(css).toContain("--color-body: #CBD5E1;");
+    expect(css).toContain("--color-muted: #94A3B8;");
+    expect(css).toContain("--color-accent: #38BDF8;");
+    expect(css).toContain("--color-shadow: #020617;");
+
+    // Opt-in Light Mode tokens
+    expect(css).toContain(':root[data-theme="light"]');
     expect(css).toContain("--color-canvas: #F8FAFC;");
     expect(css).toContain("--color-surface: #FFFFFF;");
     expect(css).toContain("--color-ink: #0F172A;");
     expect(css).toContain("--color-muted: #475569;");
-    expect(css).toContain("--color-accent: #38BDF8;");
-    expect(css).toContain("--color-shadow: #0F172A;");
-
-    // Dark Mode tokens
-    expect(css).toContain(':root[data-theme="dark"]');
-    expect(css).toContain("--color-canvas: #0B1120;");
-    expect(css).toContain("--color-surface: #1E293B;");
-    expect(css).toContain("--color-ink: #F8FAFC;");
-    expect(css).toContain("--color-muted: #94A3B8;");
-    expect(css).toContain("--color-border: #E2E8F0;");
-    expect(css).toContain("--color-shadow: #020617;");
 
     // 5 semantic pastel badge tokens
     expect(css).toContain("--color-badge-meta: #A7F3D0;");
@@ -55,13 +57,13 @@ describe("16-bit retro-RPG Neo-Brutalist design system audit (008-ui-refactoriza
     expect(css).toContain(".rpg-dialog-frame");
   });
 
-  it("loads Silkscreen via next/font/google and keeps Light Mode default in layout.tsx", () => {
+  it("loads Silkscreen via next/font/google and keeps Deep-Void Dark Mode default in layout.tsx", () => {
     const layout = readFileSync(path.join(SRC_ROOT, "app", "layout.tsx"), "utf8");
 
     expect(layout).toContain("Silkscreen");
     expect(layout).toContain("--font-silkscreen");
     expect(layout).toContain("silkscreen.variable");
-    expect(layout).toContain('localStorage.getItem("sbl_theme")==="dark"');
+    expect(layout).toContain('localStorage.getItem("sbl_theme")==="light"');
   });
 
   it("exports < 2 KB inline crispEdges pixel SVG icons from pixel-icons.tsx", () => {
@@ -105,6 +107,10 @@ describe("16-bit retro-RPG Neo-Brutalist design system audit (008-ui-refactoriza
 
       const match = content.match(prohibitedPattern);
       if (match) {
+        // Allow the scoped bottom-edge hero-lab.webp blend into #070A12 on app/page.tsx
+        if (rel === path.join("app", "page.tsx") && match[0] === "bg-gradient-") {
+          continue;
+        }
         violations.push(`${rel}: contains prohibited style token "${match[0]}"`);
       }
     }
@@ -117,7 +123,6 @@ describe("16-bit retro-RPG Neo-Brutalist design system audit (008-ui-refactoriza
       "components/search/ai-synthesis-panel.tsx",
       "components/search/ask-ai-oauth-prompt.tsx",
       "components/study/metadata-breakdown.tsx",
-      "components/guidelines/hub-grid.tsx",
       "components/admin/consensus-drift-card.tsx",
     ];
 

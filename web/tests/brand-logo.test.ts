@@ -57,7 +57,7 @@ describe("BrandLogo component & Neo-Brutalist styling (T005)", () => {
     expect(html).toContain("h-8 w-8");
   });
 
-  it("supports sm, md, and lg size variants", () => {
+  it("supports sm, md, lg, and xl size variants", () => {
     const smHtml = renderToStaticMarkup(
       React.createElement(BrandLogo, { size: "sm" })
     );
@@ -67,10 +67,16 @@ describe("BrandLogo component & Neo-Brutalist styling (T005)", () => {
     const lgHtml = renderToStaticMarkup(
       React.createElement(BrandLogo, { size: "lg" })
     );
+    const xlHtml = renderToStaticMarkup(
+      React.createElement(BrandLogo, { size: "xl" })
+    );
 
     expect(smHtml).toContain("h-8 w-8");
     expect(mdHtml).toContain("h-10 w-10");
     expect(lgHtml).toContain("h-12 w-12");
+    expect(xlHtml).toContain("h-16 w-16 sm:h-20 sm:w-20");
+    expect(xlHtml).toContain('width="80"');
+    expect(xlHtml).toContain('height="80"');
   });
 
   it("defaults to decorative alt='' and aria-hidden='true', and omits aria-hidden when alt is provided", () => {
@@ -92,7 +98,7 @@ describe("BrandLogo component & Neo-Brutalist styling (T005)", () => {
     expect(html).toContain('src="/img/logo.png"');
     expect(html).toContain('alt=""');
     expect(html).toContain('aria-hidden="true"');
-    expect(html).toContain("<span>SBL News</span>");
+    expect(html).toContain("<span>SBL NEWS</span>");
     expect(html).not.toContain(">SBL<");
   });
 });

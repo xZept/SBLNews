@@ -65,7 +65,7 @@ function renderLeafSpan(
             key={label}
             href={`/study/${study.id}`}
             title={study.title}
-            className="inline-flex items-center rounded-sm border border-border bg-accent/25 px-1.5 py-0.2 font-mono text-xs font-bold text-ink hover:bg-accent hover:text-accent-ink"
+            className="inline-flex items-center rounded-sm border border-accent-ink bg-badge-rct px-1.5 py-0.5 font-mono text-xs font-bold text-accent-ink hover:bg-accent hover:text-accent-ink"
           >
             [{label}]
           </Link>
@@ -100,7 +100,7 @@ function renderSynthesisBlock(
 ): React.ReactNode {
   if (block.type === "paragraph") {
     return (
-      <p key={key} className="leading-relaxed text-ink">
+      <p key={key} className="leading-relaxed text-body">
         {renderInlineSpans(block.spans, studyByLabel)}
       </p>
     );
@@ -114,14 +114,14 @@ function renderSynthesisBlock(
 
   if (block.type === "ordered-list") {
     return (
-      <ol key={key} className="list-decimal space-y-1.5 pl-5 text-ink">
+      <ol key={key} className="list-decimal space-y-1.5 pl-5 text-body">
         {listItems}
       </ol>
     );
   }
 
   return (
-    <ul key={key} className="list-disc space-y-1.5 pl-5 text-ink">
+    <ul key={key} className="list-disc space-y-1.5 pl-5 text-body">
       {listItems}
     </ul>
   );
@@ -192,30 +192,34 @@ export function AiSynthesisPanel({
     <section
       aria-label="AI Literature Synthesis"
       aria-live="polite"
-      className="rpg-dialog-frame rounded-sm border-2 border-border bg-surface p-4 sm:p-5"
+      className="rpg-dialog-frame rounded-sm border-2 border-hud-border bg-surface p-4 sm:p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-border/15 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border-2 border-accent-ink bg-accent px-3 py-2 text-accent-ink">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-sm border-[1.5px] border-accent-ink bg-accent px-2 py-0.5 font-pixel text-[11px] font-bold text-accent-ink">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <h2 className="font-pixel text-xs font-bold uppercase tracking-wider text-accent-ink">
             AI SYNTHESIS
-          </span>
-          {cached && (
-            <Badge variant="meta">CACHED • 0 QUOTA USED</Badge>
-          )}
-          {tierUsed && !cached && (
-            <Badge variant="muted" className="uppercase">
-              {tierUsed}
-            </Badge>
-          )}
+          </h2>
         </div>
 
-        {isStreaming && (
-          <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-muted">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            Synthesizing top studies...
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {cached && (
+            <span className="rounded-sm border-[1.5px] border-accent-ink bg-badge-meta px-2 py-0.5 font-mono text-[11px] font-bold text-accent-ink">
+              CACHED • 0 QUOTA USED
+            </span>
+          )}
+          {tierUsed && !cached && (
+            <span className="rounded-sm border-[1.5px] border-accent-ink bg-surface px-2 py-0.5 font-mono text-[11px] font-bold uppercase text-ink">
+              {tierUsed}
+            </span>
+          )}
+          {isStreaming && (
+            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-accent-ink">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              Synthesizing top studies...
+            </span>
+          )}
+        </div>
       </div>
 
       {query && (
@@ -253,7 +257,7 @@ export function AiSynthesisPanel({
           </p>
         </div>
       ) : (
-        <div className="mt-3 max-w-[72ch] space-y-3 font-sans text-sm sm:text-[15px]">
+        <div className="mt-3 max-w-[68ch] space-y-3 font-sans text-sm leading-relaxed text-body sm:text-[15px]">
           {answerMarkdown ? (
             renderStructuredSynthesis(answerMarkdown, studyByLabel)
           ) : isStreaming ? (
@@ -283,7 +287,7 @@ export function AiSynthesisPanel({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center rounded-sm border-[1.5px] border-accent-ink bg-accent px-1.5 py-0.5 font-mono text-xs font-bold text-accent-ink">
+                      <span className="inline-flex items-center rounded-sm border-[1.5px] border-accent-ink bg-badge-rct px-1.5 py-0.5 font-mono text-xs font-bold text-accent-ink">
                         [{study.citation_label}]
                       </span>
                       <Badge variant={getStudyDesignBadgeVariant(study.study_design)}>
@@ -351,6 +355,25 @@ export function AiSynthesisPanel({
             ))}
           </div>
         </div>
+      )}
+
+      {!errorMessage && !emptyMessage && (answerMarkdown || citations.length > 0) && (
+        <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t-2 border-divider pt-3 font-mono text-[11px] text-muted">
+          <span>
+            {citations.length > 0
+              ? `GROUNDED IN ${citations.length} PEER-REVIEWED ${citations.length === 1 ? "STUDY" : "STUDIES"}`
+              : "SYNTHESIS STREAMING"}
+          </span>
+          <span>
+            {cached
+              ? "STATUS: CACHED • 0 QUOTA USED"
+              : tierUsed
+                ? `STATUS: LIVE SYNTHESIS • ${tierUsed.toUpperCase()}`
+                : isStreaming
+                  ? "STATUS: STREAMING..."
+                  : "STATUS: COMPLETE"}
+          </span>
+        </footer>
       )}
     </section>
   );

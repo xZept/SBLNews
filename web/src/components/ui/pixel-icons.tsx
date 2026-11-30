@@ -245,3 +245,45 @@ export const Loader2 = createPixelIcon(
   "Loader2",
   <path d="M7 2h2v3H7V2zm4 2h2v2h-2V4zm1 3h3v2h-3V7zm-1 4h2v2h-2v-2zm-4 1h2v3H7v-3zm-4-1h2v2H3v-2zM2 7h3v2H2V7zm1-3h2v2H3V4z" />
 );
+
+export const Scroll = createPixelIcon(
+  "Scroll",
+  <path d="M4 2h9v2H4V2zM3 3h1v2H3V3zm9 0h2v2h-2V3zM4 4h2v8H4V4zm6 0h2v8h-2V4zM6 6h4v1H6V6zm0 2h4v1H6V8zm0 2h3v1H6v-1zM2 11h10v2H2v-2zm1 2h8v1H3v-1z" />
+);
+
+export const Flask = createPixelIcon(
+  "Flask",
+  <path d="M6 2h4v2H6V2zM7 4h2v2H7V4zM5 6h2v2H5V6zm4 0h2v2H9V6zM3 8h2v4H3V8zm8 0h2v4h-2V8zm-6 2h6v2H5v-2zm-2 2h10v2H3v-2z" />
+);
+
+export const Barbell = createPixelIcon(
+  "Barbell",
+  <path d="M1 5h2v6H1V5zm12 0h2v6h-2V5zM3 4h2v8H3V4zm8 0h2v8h-2V4zM5 7h6v2H5V7z" />
+);
+
+export const Document = createPixelIcon(
+  "Document",
+  <path d="M3 2h7v2H5v10h6v-2h2v4H3V2zm7 2h2v2h-2V4zm1 2h2v8h-2V6zM6 6h3v1H6V6zm0 2h4v1H6V8zm0 2h4v1H6v-1zm0 2h3v1H6v-1z" />
+);
+
+export const Lightning = createPixelIcon(
+  "Lightning",
+  <path d="M8 1h4v2H8V1zM6 3h4v2H6V3zM4 5h4v2H4V5zM3 7h9v2H3V7zM7 9h4v2H7V9zM5 11h4v2H5v-2zM4 13h3v2H4v-2z" />
+);
+
+export const Recovery = createPixelIcon(
+  "Recovery",
+  <path d="M3 3h4v2H3V3zm6 0h4v2H9V3zM2 5h12v3H2V5zm1 3h10v2H3V8zm2 2h6v2H5v-2zm2 2h2v2H7v-2z" />
+);
+
+export const TerminalCrystal = createPixelIcon(
+  "TerminalCrystal",
+  <path d="M7 1h2v2H7V1zM5 3h2v2H5V3zm4 0h2v2H9V3zM3 5h2v6H3V5zm8 0h2v6h-2V5zM5 11h2v2H5v-2zm4 0h2v2H9v-2zM7 13h2v2H7v-2zM7 5h2v2H7V5zM6 7h4v2H6V7zM7 9h2v2H7V9z" />,
+  "text-accent"
+);
+
+export const PillarSources = BookOpen;
+export const PillarRubric = ShieldCheck;
+export const PillarInspection = Eye;
+export const PillarGovernance = Users;
+export const PillarAura = Award;

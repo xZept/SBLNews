@@ -87,8 +87,8 @@ export function AccountBubble() {
         aria-controls={popoverId}
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
-          "inline-flex h-9 w-9 items-center justify-center rounded-sm p-0 transition-transform duration-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border active:translate-x-[2px] active:translate-y-[2px] cursor-pointer",
-          open && "ring-2 ring-accent ring-offset-2 ring-offset-surface"
+          "inline-flex h-8 w-8 items-center justify-center overflow-hidden rounded-sm border-[1.5px] border-divider p-0 transition-transform duration-75 hover:border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border active:translate-x-[2px] active:translate-y-[2px] cursor-pointer",
+          open && "border-accent ring-2 ring-accent ring-offset-2 ring-offset-canvas"
         )}
       >
         <UserAvatar

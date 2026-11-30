@@ -13,6 +13,8 @@ const buttonVariants = cva(
         ghost:
           "border-transparent shadow-none hover:border-border hover:bg-surface active:translate-x-0 active:translate-y-0",
         warning: "bg-badge-abstract text-accent-ink hover:bg-badge-abstract/90",
+        arcade:
+          "bg-accent text-accent-ink font-pixel uppercase tracking-wider hover:bg-accent/90",
       },
       size: {
         default: "h-9 px-4 py-2",

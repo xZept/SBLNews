@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Check, ExternalLink, X } from "@/components/ui/pixel-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { moderateStudyAction } from "@/lib/actions/moderation";
 import type { PendingStudyItem } from "@/lib/queries/admin";
 import {
@@ -63,17 +62,17 @@ export function PendingStudiesTable({ studies }: PendingStudiesTableProps) {
       )}
 
       {items.length === 0 ? (
-        <Card className="p-6 text-center">
+        <div className="rounded-sm border border-divider bg-surface p-6 text-center">
           <p className="font-mono text-sm font-semibold text-ink">
             No pending studies in the moderation queue.
           </p>
-        </Card>
+        </div>
       ) : (
-        <div className="space-y-3">
+        <div className="border-t border-divider">
           {items.map((study) => {
             const busy = isPending && pendingId === study.id;
             return (
-              <Card key={study.id} className="p-4 sm:p-5">
+              <article key={study.id} className="border-b border-divider py-5">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted">
@@ -161,7 +160,7 @@ export function PendingStudiesTable({ studies }: PendingStudiesTableProps) {
                     </Button>
                   </div>
                 </div>
-              </Card>
+              </article>
             );
           })}
         </div>

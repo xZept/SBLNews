@@ -18,31 +18,24 @@ export default async function GuidelinesPage() {
 
   return (
     <div className="space-y-8">
-      <header className="space-y-3 border-b-2 border-border pb-5">
-        <p className="font-pixel text-[11px] font-bold uppercase tracking-wider text-muted">
-          TRAINING CODEX • SKILL TREE
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="accent">LIVING EVIDENCE MATRIX</Badge>
-          <Badge variant="meta">HITL VERIFIED</Badge>
-        </div>
+      <header className="space-y-3 border-b border-divider pb-5">
         <div className="flex items-center gap-3">
           <BrandLogo size="md" />
-          <h1 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-            Training Guidelines
+          <h1 className="font-pixel text-2xl sm:text-3xl font-bold uppercase tracking-tight text-ink">
+            TRAINING GUIDELINES
           </h1>
         </div>
-        <p className="max-w-[70ch] text-base leading-relaxed text-muted">
+        <p className="max-w-[70ch] text-sm leading-relaxed text-body">
           Practical resistance-training recommendations synthesized from
           peer-reviewed meta-analyses and long-term human trials. Automated
           ingestion can flag Consensus Drift, but every published guideline
           update requires manual administrator review.
         </p>
         <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-xs text-ink">
-          <Badge variant="meta">Grade A: Meta-Analytic Consensus</Badge>
-          <Badge variant="rct">Grade B: Consistent Controlled Trials</Badge>
-          <Badge variant="trained">Grade C: Emerging Evidence</Badge>
-          <Badge variant="abstract">Grade D: Preliminary / Mixed</Badge>
+          <Badge variant="meta">GRADE A · Meta-Analytic Consensus</Badge>
+          <Badge variant="rct">GRADE B · Consistent Controlled Trials</Badge>
+          <Badge variant="trained">GRADE C · Emerging Evidence</Badge>
+          <Badge variant="abstract">GRADE D · Preliminary / Mixed</Badge>
         </div>
       </header>
 

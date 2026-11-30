@@ -111,7 +111,7 @@ export default async function StudyDetailPage({ params }: StudyPageProps) {
   ]);
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-4xl space-y-6">
       {currentUserId && <StudyViewTracker studyId={study.id} />}
       <div>
         <Link

@@ -34,14 +34,14 @@ export default async function ProfilePage() {
   ]);
 
   return (
-    <div className="space-y-8">
-      <header className="space-y-1.5 border-b-2 border-border pb-4">
+    <div className="mx-auto max-w-4xl space-y-8">
+      <header className="space-y-1.5 border-b border-divider pb-4">
         <p className="font-pixel text-[11px] font-bold uppercase tracking-wider text-muted">
           CHARACTER SHEET • PROFILE
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-            Profile Settings &amp; Activity
+          <h1 className="font-pixel text-lg font-bold uppercase tracking-wider text-ink sm:text-xl">
+            PROFILE SETTINGS
           </h1>
           <AuraBadge score={account.profile.aura_score} />
         </div>
@@ -51,7 +51,7 @@ export default async function ProfilePage() {
         </p>
       </header>
 
-      <Card className="p-5">
+      <Card variant="dialog" className="p-5">
         <AvatarUploadControl
           userId={account.profile.id}
           displayName={account.profile.display_name}
