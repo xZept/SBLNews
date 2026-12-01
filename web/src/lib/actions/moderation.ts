@@ -6,13 +6,18 @@ import type { GuidelineChangelogEntry } from "@/lib/queries/projections";
 import {
   AddSecondaryCommentarySchema,
   CreateGuidelineVariableSchema,
+  DeleteGuidelineVariableSchema,
   ModerateStudySchema,
   ResolveConsensusDriftSchema,
+  UpdateGuidelineVariableSchema,
+  mergePrimaryAnchorStudy,
   slugifyGuidelineVariableName,
   type AddSecondaryCommentaryInput,
   type CreateGuidelineVariableInput,
+  type DeleteGuidelineVariableInput,
   type ModerateStudyInput,
   type ResolveConsensusDriftInput,
+  type UpdateGuidelineVariableInput,
 } from "@/lib/validations/moderation";
 
 export type ModerationActionResult =
@@ -422,5 +427,164 @@ export async function createGuidelineVariableAction(
     ok: true,
     message: "Indexed variable published to Living Evidence Matrix.",
     slug,
+  };
+}
+
+export async function updateGuidelineVariableAction(
+  input: UpdateGuidelineVariableInput
+): Promise<ModerationActionResult> {
+  let adminCtx;
+  try {
+    adminCtx = await assertAdmin();
+  } catch (err) {
+    return mapAuthError(err);
+  }
+
+  const parsed = UpdateGuidelineVariableSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "VALIDATION_ERROR",
+      message:
+        parsed.error.issues[0]?.message ?? "Invalid guideline variable update",
+    };
+  }
+
+  const {
+    guidelineId,
+    variableName,
+    hub,
+    evidenceGrade,
+    practicalPrescription,
+    consensusSummary,
+    anchorStudyId: rawAnchorStudyId,
+    changelogNote: rawChangelogNote,
+  } = parsed.data;
+
+  const { data: existing, error: fetchError } = await adminCtx.supabase
+    .from("guidelines")
+    .select("id, slug, anchor_study_ids, changelog")
+    .eq("id", guidelineId)
+    .maybeSingle();
+
+  if (fetchError || !existing) {
+    return {
+      ok: false,
+      error: "DB_ERROR",
+      message: "Guideline variable not found.",
+    };
+  }
+
+  const anchorStudyId = rawAnchorStudyId || "";
+  if (anchorStudyId) {
+    const { data: anchorStudy, error: anchorError } = await adminCtx.supabase
+      .from("studies")
+      .select("id")
+      .eq("id", anchorStudyId)
+      .eq("publication_status", "published")
+      .maybeSingle();
+
+    if (anchorError || !anchorStudy) {
+      return {
+        ok: false,
+        error: "VALIDATION_ERROR",
+        message: "Selected anchor study is not published or does not exist.",
+      };
+    }
+  }
+
+  const existingAnchors = Array.isArray(existing.anchor_study_ids)
+    ? (existing.anchor_study_ids as string[])
+    : [];
+  const nextAnchorIds = mergePrimaryAnchorStudy(existingAnchors, anchorStudyId);
+
+  const nowIso = new Date().toISOString();
+  const changelogNote = rawChangelogNote?.trim() || "";
+  const existingChangelog = Array.isArray(existing.changelog)
+    ? (existing.changelog as GuidelineChangelogEntry[])
+    : [];
+  const nextChangelog: GuidelineChangelogEntry[] = [
+    {
+      updated_at: nowIso,
+      summary: changelogNote || "Guideline variable updated by administrator.",
+      study_id: anchorStudyId || null,
+    },
+    ...existingChangelog,
+  ];
+
+  const { error: updateError } = await adminCtx.supabase
+    .from("guidelines")
+    .update({
+      variable_name: variableName,
+      hub,
+      evidence_grade: evidenceGrade,
+      practical_prescription: practicalPrescription,
+      consensus_summary: consensusSummary,
+      anchor_study_ids: nextAnchorIds,
+      changelog: nextChangelog,
+      updated_at: nowIso,
+    })
+    .eq("id", guidelineId);
+
+  if (updateError) {
+    return {
+      ok: false,
+      error: "DB_ERROR",
+      message: "Failed to update indexed variable in Living Evidence Matrix.",
+    };
+  }
+
+  revalidatePath("/guidelines");
+  revalidatePath("/admin/review");
+
+  return {
+    ok: true,
+    message: "Indexed variable updated in Living Evidence Matrix.",
+    slug: existing.slug as string,
+  };
+}
+
+export async function deleteGuidelineVariableAction(
+  input: DeleteGuidelineVariableInput
+): Promise<ModerationActionResult> {
+  let adminCtx;
+  try {
+    adminCtx = await assertAdmin();
+  } catch (err) {
+    return mapAuthError(err);
+  }
+
+  const parsed = DeleteGuidelineVariableSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "VALIDATION_ERROR",
+      message:
+        parsed.error.issues[0]?.message ?? "Invalid guideline variable ID",
+    };
+  }
+
+  const { data: deleted, error: deleteError } = await adminCtx.supabase
+    .from("guidelines")
+    .delete()
+    .eq("id", parsed.data.guidelineId)
+    .select("id, slug")
+    .maybeSingle();
+
+  if (deleteError || !deleted) {
+    return {
+      ok: false,
+      error: "DB_ERROR",
+      message: "Guideline variable not found or already deleted.",
+    };
+  }
+
+  revalidatePath("/guidelines");
+  revalidatePath("/admin/review");
+
+  return {
+    ok: true,
+    message: "Indexed variable deleted from Living Evidence Matrix.",
+    slug: deleted.slug as string,
   };
 }

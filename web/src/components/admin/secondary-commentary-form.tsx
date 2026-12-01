@@ -5,6 +5,7 @@ import { Plus } from "@/components/ui/pixel-icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { StudySearchSelector } from "@/components/ui/study-search-selector";
 import { addSecondaryCommentaryAction } from "@/lib/actions/moderation";
 import type { StudyOptionItem } from "@/lib/queries/admin";
 import type { CommentaryPlatformType } from "@/lib/queries/projections";
@@ -64,18 +65,14 @@ export function SecondaryCommentaryForm({
               Target Published Study
             </label>
             {studies.length > 0 ? (
-              <select
+              <StudySearchSelector
                 id="commentary-study"
+                options={studies}
                 value={studyId}
-                onChange={(e) => setStudyId(e.target.value)}
-                className="flex h-10 w-full rounded-md border-2 border-border bg-surface px-3 py-2 font-sans text-sm text-ink shadow-control"
-              >
-                {studies.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title.slice(0, 75)} ({s.publication_year})
-                  </option>
-                ))}
-              </select>
+                onChange={setStudyId}
+                allowClear={false}
+                placeholder="Search published studies by title, journal, or year..."
+              />
             ) : (
               <Input
                 id="commentary-study"

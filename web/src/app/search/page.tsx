@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getAiSearchConfig } from "@/lib/ai-search/config";
 import { getMyAiQuotaStatus } from "@/lib/ai-search/quota-and-cache";
-import { paginateItems } from "@/lib/pagination";
+import { paginateItems, type PaginationHrefConfig } from "@/lib/pagination";
 import type { AiQuotaStatus } from "@/lib/queries/projections";
 import { searchStudiesHybrid } from "@/lib/queries/studies";
 import { createClient } from "@/lib/supabase/server";
@@ -64,25 +64,18 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
   const paginated = paginateItems(results, rawPage);
 
-  const buildPageHref = (page: number) => {
-    const sp = new URLSearchParams();
-    if (params.q) sp.set("q", params.q);
-    if (params.study_design) sp.set("study_design", params.study_design);
-    if (params.min_duration_weeks !== undefined) {
-      sp.set("min_duration_weeks", String(params.min_duration_weeks));
-    }
-    if (params.trained_only) sp.set("trained_only", "true");
-    if (page > 1) sp.set("page", String(page));
-    const qs = sp.toString();
-    return qs ? `/search?${qs}` : "/search";
+  const hrefConfig: PaginationHrefConfig = {
+    pathname: "/search",
+    query: {
+      q: params.q || undefined,
+      study_design: params.study_design || undefined,
+      min_duration_weeks:
+        params.min_duration_weeks !== undefined
+          ? String(params.min_duration_weeks)
+          : undefined,
+      trained_only: params.trained_only ? "true" : undefined,
+    },
   };
-
-  const prevHref = paginated.hasPrevPage
-    ? buildPageHref(paginated.currentPage - 1)
-    : undefined;
-  const nextHref = paginated.hasNextPage
-    ? buildPageHref(paginated.currentPage + 1)
-    : undefined;
 
   let votedStudyIds = new Set<string>();
   let initialQuota: AiQuotaStatus | null = null;
@@ -229,8 +222,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           <ArcadePagination
             currentPage={paginated.currentPage}
             totalPages={paginated.totalPages}
-            prevHref={prevHref}
-            nextHref={nextHref}
+            hrefConfig={hrefConfig}
           />
         </div>
       )}

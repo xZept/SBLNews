@@ -14,6 +14,7 @@ import type {
   GuidelineWithAnchors,
 } from "@/lib/queries/guidelines";
 import { AdminAddVariablePanel } from "@/components/guidelines/admin-add-variable-panel";
+import { AdminVariableCardActions } from "@/components/guidelines/admin-variable-card-actions";
 import { orderChangelogEntries } from "@/lib/queries/changelog";
 
 function gradeBadgeVariant(grade: EvidenceGradeType) {
@@ -224,6 +225,11 @@ export function VariableDirectory({
                       </ul>
                     </details>
                   )}
+
+                  <AdminVariableCardActions
+                    guideline={guideline}
+                    anchorStudyOptions={anchorStudyOptions}
+                  />
                 </footer>
               </article>
             );

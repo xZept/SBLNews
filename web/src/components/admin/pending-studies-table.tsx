@@ -3,9 +3,11 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Check, ExternalLink, X } from "@/components/ui/pixel-icons";
+import { ArcadePagination } from "@/components/ui/arcade-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { moderateStudyAction } from "@/lib/actions/moderation";
+import { FEED_PAGE_SIZE, paginateItems } from "@/lib/pagination";
 import type { PendingStudyItem } from "@/lib/queries/admin";
 import {
   formatStudyDesign,
@@ -18,10 +20,13 @@ interface PendingStudiesTableProps {
 
 export function PendingStudiesTable({ studies }: PendingStudiesTableProps) {
   const [items, setItems] = useState(studies);
+  const [currentPage, setCurrentPage] = useState(1);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  const paginated = paginateItems(items, currentPage, FEED_PAGE_SIZE);
 
   function handleDecision(studyId: string, decision: "published" | "rejected") {
     setFeedback(null);
@@ -68,8 +73,9 @@ export function PendingStudiesTable({ studies }: PendingStudiesTableProps) {
           </p>
         </div>
       ) : (
-        <div className="border-t border-divider">
-          {items.map((study) => {
+        <div className="space-y-4">
+          <div className="border-t border-divider">
+            {paginated.items.map((study) => {
             const busy = isPending && pendingId === study.id;
             return (
               <article key={study.id} className="border-b border-divider py-5">
@@ -163,6 +169,13 @@ export function PendingStudiesTable({ studies }: PendingStudiesTableProps) {
               </article>
             );
           })}
+          </div>
+
+          <ArcadePagination
+            currentPage={paginated.currentPage}
+            totalPages={paginated.totalPages}
+            onPageChange={setCurrentPage}
+          />
         </div>
       )}
     </div>

@@ -1,5 +1,11 @@
 export const FEED_PAGE_SIZE = 12;
 
+export interface PaginationHrefConfig {
+  pathname: string;
+  query?: Record<string, string | undefined>;
+  pageParam?: string; // defaults to "page"; omitted when page <= 1
+}
+
 export interface PaginatedResult<T> {
   items: T[];
   currentPage: number;
@@ -67,4 +73,79 @@ export function paginateItems<T>(
     hasPrevPage: currentPage > 1,
     hasNextPage: currentPage < totalPages,
   };
+}
+
+export function getPaginationWindow(
+  currentPage: number,
+  totalPages: number,
+  windowSize = 5
+): number[] {
+  const safeTotalPages = Number.isFinite(totalPages) ? Math.trunc(totalPages) : 0;
+  if (safeTotalPages <= 1) {
+    return [];
+  }
+
+  const safeWindowSize =
+    Number.isFinite(windowSize) && windowSize > 0 ? Math.trunc(windowSize) : 5;
+  const safeCurrent = Number.isFinite(currentPage) ? Math.trunc(currentPage) : 1;
+  const clampedCurrent = Math.max(1, Math.min(safeCurrent, safeTotalPages));
+  const half = Math.floor(safeWindowSize / 2);
+  const start = Math.max(
+    1,
+    Math.min(clampedCurrent - half, safeTotalPages - safeWindowSize + 1)
+  );
+  const end = Math.min(safeTotalPages, start + safeWindowSize - 1);
+
+  const pages: number[] = [];
+  for (let p = start; p <= end; p += 1) {
+    pages.push(p);
+  }
+  return pages;
+}
+
+export function parsePageJumpInput(
+  rawValue: string,
+  totalPages: number
+): number | null {
+  const trimmed = rawValue.trim();
+  if (!trimmed || !/^[+-]?\d+$/.test(trimmed)) {
+    return null;
+  }
+
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+
+  const maxPage = Math.max(
+    1,
+    Number.isFinite(totalPages) ? Math.trunc(totalPages) : 1
+  );
+  return Math.max(1, Math.min(parsed, maxPage));
+}
+
+export function buildPageHrefFromConfig(
+  config: PaginationHrefConfig,
+  targetPage: number
+): string {
+  const pageParam = config.pageParam || "page";
+  const sp = new URLSearchParams();
+
+  if (config.query) {
+    for (const [key, value] of Object.entries(config.query)) {
+      if (value !== undefined && value !== "") {
+        sp.set(key, value);
+      }
+    }
+  }
+
+  const safePage = Number.isFinite(targetPage) ? Math.trunc(targetPage) : 1;
+  if (safePage > 1) {
+    sp.set(pageParam, String(safePage));
+  } else {
+    sp.delete(pageParam);
+  }
+
+  const qs = sp.toString();
+  return qs ? `${config.pathname}?${qs}` : config.pathname;
 }
