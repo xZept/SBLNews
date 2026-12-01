@@ -121,7 +121,7 @@ The Next.js frontend provides the research feed, study details, search interface
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/SBLNews.git
+git clone https://github.com/xZept/SBLNews.git
 cd SBLNews
 ```
 
