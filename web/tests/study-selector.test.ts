@@ -7,6 +7,7 @@ import { StudySearchSelector } from "../src/components/ui/study-search-selector"
 import {
   filterStudyOptions,
   formatStudyOptionLabel,
+  mergeStudySelectorOptions,
   type StudySelectorOption,
 } from "../src/lib/study-selector";
 
@@ -196,5 +197,51 @@ describe("StudySearchSelector", () => {
     expect(html).toContain('role="combobox"');
     expect(html).not.toContain('<select id="commentary-study"');
     expect(html).not.toContain('aria-label="Clear selected study"');
+  });
+
+  it("merges missing guideline anchorStudies into preloaded options without duplicates", () => {
+    const extraStudy: StudySelectorOption = {
+      id: "study-outside-top-50",
+      title: "Older Meta-Analysis Outside Top 50",
+      journal: "Journal of Sports Sciences",
+      publication_year: 2019,
+    };
+
+    const merged = mergeStudySelectorOptions(SAMPLE_STUDIES, [
+      SAMPLE_STUDIES[1],
+      extraStudy,
+      extraStudy,
+    ]);
+
+    expect(merged).toHaveLength(4);
+    expect(merged[0]).toEqual(extraStudy);
+    expect(merged.map((s) => s.id)).toEqual([
+      "study-outside-top-50",
+      "study-1",
+      "study-2",
+      "study-3",
+    ]);
+  });
+
+  it("guards Escape key handling between StudySearchSelector listbox and AdminVariableCardActions modal", () => {
+    const selectorSource = readFileSync(
+      path.resolve(
+        __dirname,
+        "../src/components/ui/study-search-selector.tsx"
+      ),
+      "utf8"
+    );
+    const modalSource = readFileSync(
+      path.resolve(
+        __dirname,
+        "../src/components/guidelines/admin-variable-card-actions.tsx"
+      ),
+      "utf8"
+    );
+
+    expect(selectorSource).toContain("e.stopPropagation()");
+    expect(selectorSource).toContain("e.nativeEvent.stopPropagation()");
+    expect(modalSource).toContain("event.defaultPrevented");
+    expect(modalSource).toContain("mergeStudySelectorOptions");
   });
 });

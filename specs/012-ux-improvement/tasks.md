@@ -107,3 +107,11 @@
 
 - **MVP First**: Complete Phase 1 (`T001`) + Phase 2 (`T002`–`T008`) to deliver Admin Update & Delete of Indexed Variables on `/guidelines`.
 - **Incremental Delivery**: Add Phase 3 (`T009`–`T013`) for upgraded pagination across `/`, `/search`, and `/admin/review`, then Phase 4 (`T014`–`T018`) for searchable study selectors, followed by Phase 5 (`T019`–`T020`) verification.
+
+
+---
+
+## Phase 6: Convergence
+
+- [X] T021 Guard the `Escape` key handler in `web/src/components/guidelines/admin-variable-card-actions.tsx` (check `event.defaultPrevented`) and stop propagation on open-listbox `Escape` in `web/src/components/ui/study-search-selector.tsx` so pressing `Escape` inside the Edit Variable modal closes only the combobox listbox rather than dismissing the entire dialog per US3/AC2 (partial)
+- [X] T022 Merge any existing `guideline.anchorStudies` entries missing from `anchorStudyOptions` before passing options into `GuidelineVariableForm` in `web/src/components/guidelines/admin-variable-card-actions.tsx` so editing a variable whose primary anchor study falls outside the top-50 preloaded list still displays the pre-populated anchor study label per US1/AC1 (partial)

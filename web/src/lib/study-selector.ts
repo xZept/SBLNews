@@ -43,3 +43,28 @@ export function filterStudyOptions<T extends StudySelectorOption>(
     );
   });
 }
+
+/**
+ * Merges extra study options (e.g. a guideline's existing anchor studies) into
+ * the preloaded list without duplicating IDs, ensuring selected studies outside
+ * the top-N preloaded list remain resolvable and visible.
+ */
+export function mergeStudySelectorOptions(
+  baseOptions: readonly StudySelectorOption[],
+  extraOptions: readonly StudySelectorOption[]
+): StudySelectorOption[] {
+  if (extraOptions.length === 0) {
+    return [...baseOptions];
+  }
+
+  const seen = new Set(baseOptions.map((opt) => opt.id));
+  const missing: StudySelectorOption[] = [];
+  for (const opt of extraOptions) {
+    if (!seen.has(opt.id)) {
+      seen.add(opt.id);
+      missing.push(opt);
+    }
+  }
+
+  return missing.length === 0 ? [...baseOptions] : [...missing, ...baseOptions];
+}

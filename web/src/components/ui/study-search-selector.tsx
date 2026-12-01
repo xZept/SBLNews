@@ -208,6 +208,8 @@ export function StudySearchSelector({
       case "Escape": {
         if (isOpen) {
           e.preventDefault();
+          e.stopPropagation();
+          e.nativeEvent.stopPropagation();
           closeAndRestore();
         }
         break;

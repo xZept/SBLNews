@@ -14,6 +14,7 @@ import {
   X,
 } from "@/components/ui/pixel-icons";
 import { deleteGuidelineVariableAction } from "@/lib/actions/moderation";
+import { mergeStudySelectorOptions } from "@/lib/study-selector";
 import type {
   AnchorStudyOption,
   GuidelineWithAnchors,
@@ -45,7 +46,7 @@ export function AdminVariableCardActions({
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") {
+      if (event.key !== "Escape" || event.defaultPrevented) {
         return;
       }
       if (isDeleteOpen && !deleting) {
@@ -69,6 +70,11 @@ export function AdminVariableCardActions({
     guideline.anchor_study_ids.length > 0
       ? guideline.anchor_study_ids[0]
       : "";
+
+  const mergedAnchorStudyOptions = mergeStudySelectorOptions(
+    anchorStudyOptions,
+    guideline.anchorStudies
+  );
 
   async function handleConfirmDelete() {
     if (deleting) {
@@ -156,7 +162,7 @@ export function AdminVariableCardActions({
                 consensusSummary: guideline.consensus_summary,
                 anchorStudyId: primaryAnchorStudyId,
               }}
-              anchorStudyOptions={anchorStudyOptions}
+              anchorStudyOptions={mergedAnchorStudyOptions}
               onCancel={() => setIsEditOpen(false)}
               onSuccess={() => setIsEditOpen(false)}
               dialogTitleId={editTitleId}
