@@ -1,13 +1,14 @@
 <!--
 Sync Impact Report
-- Version change: 1.3.0 -> 1.4.0
+- Version change: 1.4.0 -> 1.5.0
 - Modified principles:
-  - III. Neo-Brutalist Sky Blue Design System -> III. Neo-Brutalist Sky Blue Design System (transitioned from boxed Neo-Brutalist dashboard to Wizardshock-inspired 16-Bit Retro-RPG Gallery aesthetic: set Deep-Void Dark Theme `#070A12` as default with `[data-theme="light"]` opt-in; authorized single static pixel-art Research Lab hero backdrop `/web/public/img/hero-lab.webp` `<= 150 KB` on `/` ONLY with stacked `SBL NEWS` wordmark and lower-hero Search & Filter HUD, while secondary routes open with compact pixel-font headers; eliminated box-inside-a-box `2px` `#E2E8F0` outlines on standard feed/guideline/methodology items in favor of `#070A12` canvas + `1px solid #1E293B` dividers / `#0F172A` surface elevation in a `max-w-4xl` reading column, reserving `2px` borders, `4px 4px 0px` shadows, and double-frame RPG dialog borders for focal interactive HUDs and `Consensus Drift` alerts; mandated `Silkscreen` 400/700 for wordmark, `h1` titles, major section headings, and primary arcade CTA labels, `Space Grotesk` 700 for study titles, `Inter` 15-16px `65ch-70ch` for prose, `JetBrains Mono` for badges/metrics/pagination/quotas; added `56x56` and `112px-120px` flat-colored pixel emblem tiles with `< 2 KB` `crispEdges` SVGs; enabled 10-12 studies/page pagination on `/` and `/search` while preserving ISR on `/`; Principles I, II, IV, V, and VI kept strictly intact)
+  - VI. Verification & Deterministic Code Quality -> VI. Verification & Deterministic Code Quality (added conditional live browser verification via Playwright MCP for /web UI, client-side islands, theme switching, interactive flows, and console/network health while exempting purely non-UI /pipeline, SQL-only, and docs changes and protecting free-tier LLM quotas)
 - Added sections:
-  - Authorized Pixel-Art Hero Backdrop (`/`) and Paginated Main Feed rules in Principle III and the Stack, Design Token & Route Reference table
-  - Wizardshock-style Pixel Emblem Tiles (`56x56` and `112px-120px`) in Principle III and the Design Token table
+  - Conditional Live Browser Verification via Playwright MCP (/web) bullet in Principle VI
+  - Verification & QA row in Stack, Design Token & Route Reference table
+  - Gate 4: Standard Workflow Playwright MCP Gate (When Necessary) in Development Workflow & Quality Gates (renumbering Definition of Done to Gate 5 and linking Playwright MCP UI verification)
 - Removed sections:
-  - Blanket ban on hero banners (replaced with scoped `/` Research Lab backdrop allowance) and mandatory `2px` `#E2E8F0` box outlines on standard feed cards, guideline blocks, and methodology pillars
+  - None
 - Templates requiring updates:
   - ✅ .specify/templates/plan-template.md (aligned; Constitution Check consumes this file dynamically)
   - ✅ .specify/templates/spec-template.md (aligned; reads governance at runtime)
@@ -108,13 +109,14 @@ Product specifications, implementation plans, and task breakdowns MUST confine u
 
 ### VI. Verification & Deterministic Code Quality (NON-NEGOTIABLE)
 
-No specification, task, or pull request may be marked complete without objective, automated verification across both workspaces:
+No specification, task, or pull request may be marked complete without objective, automated verification across both workspaces, supplemented by live browser inspection via Playwright MCP whenever user-facing `/web` behavior or styling is affected:
 
 - **Verifiable Acceptance Criteria**: Every feature spec MUST define concrete, testable acceptance scenarios covering functional behavior, design-system compliance, and free-tier constraints.
 - **Frontend Type, Lint & Unit Gates (`/web`)**: All TypeScript code MUST pass `tsc --noEmit` under strict mode and clean linter execution before task completion. Deterministic `/web` domain logic—including `/api/ai-search` query normalization, `<2,000`-token prompt context truncation, `401`/daily-quota guardrails, cache-hit quota bypass, and 3-tier HTTP `429`/timeout failover—MUST be covered by automated unit tests.
 - **Pipeline Schema & Scoring Unit Tests (`/pipeline`)**: All Pydantic extraction schemas and deterministic study scoring/filtering functions MUST be covered by automated unit tests verifying ranking priority (human meta-analyses and >=8-week trained RCTs) and downranking/exclusion rules (animal and acute EMG-only studies).
+- **Conditional Live Browser Verification via Playwright MCP (`/web`)**: Whenever a change introduces, modifies, or debugs user-facing `/web` routes, visual layout/tokens, client-side islands (`FeedClient`, `FilterBar`, `"Ask AI"` panel), theme toggling, or interactive browser flows (pagination, filters, forms, discussions, auth/RBAC redirects), contributors and agents MUST utilize the Playwright MCP server (`playwright`) against a running local or preview `/web` instance. Playwright MCP verification MUST confirm interactive DOM/accessibility states (`browser_snapshot`), Principle III visual fidelity across both default Deep-Void Dark (`#070A12`) and opt-in Light (`[data-theme="light"]`) themes (`browser_take_screenshot` when styling or layout changes), and zero unexpected runtime errors (`browser_console_messages` and `browser_network_requests`). Purely non-UI work (`/pipeline` batch ingestion/scoring, SQL-only schema/RPC migrations with no UI impact, or documentation updates) MUST omit Playwright MCP browser runs to avoid redundant overhead, and live browser checks MUST NOT execute unthrottled uncached `/api/ai-search` LLM calls or destructive production mutations when cached queries or local/test fixtures suffice.
 
-**Rationale**: Automated static analysis and deterministic unit tests across both `/web` and `/pipeline` catch schema drift, token/quota regressions, failover bugs, and scoring errors before code reaches production.
+**Rationale**: Pairing static analysis and deterministic unit tests across `/web` and `/pipeline` with targeted Playwright MCP browser verification catches schema drift, token/quota regressions, scoring errors, hydration/console faults, and Neo-Brutalist visual regressions before code reaches production without slowing down purely backend or pipeline tasks.
 
 ## Stack, Design Token & Route Reference
 
@@ -125,6 +127,7 @@ No specification, task, or pull request may be marked complete without objective
 | Database, Storage & Auth | Supabase PostgreSQL + `pgvector` + Storage + OAuth (Google/GitHub) | $0 (Supabase Free) | Git-first SQL migrations; RLS on all tables & `avatars` bucket; atomic `check_and_increment_ai_quota` RPC + shared 7/30d cache; no built-in email mailer or external Redis |
 | Ingestion (`/pipeline`) | Python + Pydantic on GitHub Actions Cron | $0 | Scheduled batch only; no always-on worker server |
 | AI Layer | Gemini Free Tier (`/pipeline` extraction + `768`-dim embeddings); Groq (`openai/gpt-oss-20b`) -> OpenRouter `:free` -> Gemini Free Tier (`/api/ai-search`) | $0/mo recurring (optional one-time $10 OpenRouter credit) | Structured `/pipeline` extraction; `<2,000`-token citation-grounded `/api/ai-search` synthesis via native `fetch` 3-tier `429` failover; `5`/day member quota (admin unlimited, cache hits free) |
+| Verification & QA | `tsc --noEmit`, ESLint, `/web` unit tests, `/pipeline` `pytest`, Playwright MCP (`playwright`) | $0 | Static/unit gates always required; Playwright MCP required conditionally when `/web` UI, client islands, styling, or browser flows are affected |
 
 | Token Category | Token Role | Normative Value |
 |----------------|------------|-----------------|
@@ -145,7 +148,10 @@ No specification, task, or pull request may be marked complete without objective
 1. **Constitution Check Gate**: Every `/speckit-plan` artifact MUST evaluate compliance against Principles I-VI before Phase 0 research and again after Phase 1 design. Any proposed deviation (paid recurring service, external Redis, ORM, LLM SDK, unapproved route outside the 8 page routes and 2 internal Route Handlers, AI prompt context >= 2,000 tokens, non-token color, or `SELECT *` feed/profile query) MUST be rejected or halted pending a constitution amendment.
 2. **Database & Migration Workflow**: Schema updates, storage bucket definitions, indexes, `pgvector` functions, AI quota/cache RPCs, and RLS policies MUST be committed as sequential SQL migration files before dependent `/web` or `/pipeline` code merges.
 3. **Editorial & HITL Safety**: `/pipeline` jobs write newly extracted studies in a pending/staged state or deterministic publish threshold per spec, and MUST route all guideline-matching systematic reviews/meta-analyses exclusively to `/admin/review` as `Consensus Drift` alerts—never mutating published `/guidelines` rows directly.
-4. **Definition of Done**: A task or PR is complete ONLY when acceptance criteria are verified, `tsc --noEmit`, linting, and deterministic `/web` unit tests pass, `pytest` unit/schema tests pass for deterministic scoring in `/pipeline`, and UI components pass visual inspection against Principle III anti-vibecoding and anti-purple rules across both default dark and opt-in light themes.
+4. **Standard Workflow Playwright MCP Gate (When Necessary)**: Across the standard Spec Kit workflow, Playwright MCP (`playwright`) MUST be utilized whenever browser-rendered `/web` UI, styling, client-side islands, or interactive user flows are in scope, and skipped when changes are strictly non-UI:
+   - **Planning & Task Breakdown (`/speckit-plan`, `/speckit-tasks`, `/speckit-converge`)**: Implementation plans and generated task lists that create or modify `/web` routes, visual tokens, or interactive components MUST include explicit Playwright MCP browser verification steps for the affected routes and user journeys.
+   - **Implementation & Bug Resolution (`/speckit-implement`, `/speckit-bug-assess`, `/speckit-bug-fix`, `/speckit-bug-test`)**: Execution and bug-remediation workflows affecting `/web` MUST use Playwright MCP tools (`browser_navigate`, `browser_snapshot`, `browser_take_screenshot`, `browser_console_messages`, `browser_network_requests`, and interactive input actions) to reproduce browser defects, validate user interactions, confirm clean console/network logs, and audit Principle III design fidelity across dark and light themes.
+5. **Definition of Done**: A task or PR is complete ONLY when acceptance criteria are verified, `tsc --noEmit`, linting, and deterministic `/web` unit tests pass, `pytest` unit/schema tests pass for deterministic scoring in `/pipeline`, and—whenever `/web` UI components, styling, or interactive browser flows are affected—Playwright MCP live-browser verification confirms clean console/network execution and Principle III visual compliance (anti-vibecoding and anti-purple rules) across both default dark and opt-in light themes.
 
 ## Governance
 
@@ -158,4 +164,4 @@ This Constitution is the supreme technical, scientific, and design authority for
   - `PATCH`: Wording clarifications, formatting improvements, or non-semantic refinements.
 - **Compliance Review**: Every specification (`/speckit-specify`), plan (`/speckit-plan`), task list (`/speckit-tasks`), consistency audit (`/speckit-analyze`), and code review (`/speckit-implement`) MUST verify strict adherence to all six core principles.
 
-**Version**: 1.4.0 | **Ratified**: 2026-11-26 | **Last Amended**: 2026-11-30
+**Version**: 1.5.0 | **Ratified**: 2026-11-26 | **Last Amended**: 2026-12-17
