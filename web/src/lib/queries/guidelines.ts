@@ -3,6 +3,7 @@ import {
   STUDY_SUMMARY_COLUMNS,
   type Guideline,
   type GuidelineChangelogEntry,
+  type ResearchAnchor,
   type StudySummary,
 } from "@/lib/queries/projections";
 
@@ -16,6 +17,7 @@ const GUIDELINE_COLUMNS = `
   consensus_summary,
   practical_prescription,
   anchor_study_ids,
+  research_anchors,
   changelog,
   updated_at
 ` as const;
@@ -27,12 +29,12 @@ export interface GuidelineWithAnchors extends Guideline {
 export interface AnchorStudyOption {
   id: string;
   title: string;
-  journal: string;
+  creator_name: string;
   publication_year: number;
 }
 
 export const ANCHOR_STUDY_OPTION_COLUMNS =
-  "id, title, journal, publication_year";
+  "id, title, creator_name, publication_year";
 
 function normalizeChangelog(raw: unknown): GuidelineChangelogEntry[] {
   if (!Array.isArray(raw)) {
@@ -47,10 +49,31 @@ function normalizeChangelog(raw: unknown): GuidelineChangelogEntry[] {
   );
 }
 
+function normalizeResearchAnchors(raw: unknown): ResearchAnchor[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw
+    .filter(
+      (entry): entry is Record<string, unknown> =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof (entry as Record<string, unknown>).label === "string" &&
+        typeof (entry as Record<string, unknown>).url === "string"
+    )
+    .map((entry) => ({
+      label: entry.label as string,
+      url: entry.url as string,
+      doi: typeof entry.doi === "string" ? entry.doi : null,
+      pubmed_id: typeof entry.pubmed_id === "string" ? entry.pubmed_id : null,
+    }));
+}
+
 /**
- * Fetches all Living Evidence Matrix guidelines ordered by `display_order`
- * together with egress-safe summary projections (`STUDY_SUMMARY_COLUMNS`) for
- * any linked anchor studies.
+ * Fetches all 19 Living Evidence Matrix guidelines across the 3 canonical hubs
+ * ordered by `display_order`, together with egress-safe creator-video summary
+ * projections (`STUDY_SUMMARY_COLUMNS`) for any linked `anchor_study_ids` and
+ * optional peer-reviewed `research_anchors`.
  *
  * Uses the cookie-free public Supabase client so `/guidelines` ISR remains active.
  */
@@ -118,6 +141,7 @@ export async function getLivingGuidelines(): Promise<GuidelineWithAnchors[]> {
     return {
       ...row,
       anchor_study_ids: anchorIds,
+      research_anchors: normalizeResearchAnchors(row.research_anchors),
       changelog: normalizeChangelog(row.changelog),
       anchorStudies,
     };
@@ -125,8 +149,8 @@ export async function getLivingGuidelines(): Promise<GuidelineWithAnchors[]> {
 }
 
 /**
- * Fetches egress-safe published study options for the Admin Add Variable
- * anchor-study selector, ordered by quality score and publish recency.
+ * Fetches egress-safe published creator-video options for the Admin Add Variable
+ * anchor-video selector, ordered by publish recency.
  *
  * Uses the cookie-free public Supabase client so `/guidelines` ISR remains active.
  */
@@ -145,7 +169,6 @@ export async function getPublishedAnchorStudyOptions(): Promise<
     .from("studies")
     .select(ANCHOR_STUDY_OPTION_COLUMNS)
     .eq("publication_status", "published")
-    .order("quality_score", { ascending: false })
     .order("published_at", { ascending: false })
     .limit(50);
 

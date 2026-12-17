@@ -23,17 +23,20 @@ export function normalizeAiQueryText(rawQuery: string): string {
 export function buildCanonicalFilterSignature(
   input: Pick<
     AiSearchRequestInput,
-    "study_design" | "min_duration_weeks" | "trained_only"
+    | "hub"
+    | "guidelineSlug"
+    | "channelId"
+    | "researchAnchoredOnly"
+    | "trainedOnly"
   >
 ): string {
-  const design = input.study_design ?? "all";
-  const minWeeks =
-    typeof input.min_duration_weeks === "number" &&
-    Number.isFinite(input.min_duration_weeks)
-      ? Math.max(0, Math.trunc(input.min_duration_weeks))
-      : 0;
-  const trained = input.trained_only === true ? "true" : "false";
-  return `design=${design}|min_weeks=${minWeeks}|trained=${trained}`;
+  const hub = input.hub ?? "all";
+  const guideline = input.guidelineSlug?.trim() || "all";
+  const channel = input.channelId?.trim() || "all";
+  const researchAnchored =
+    input.researchAnchoredOnly === true ? "true" : "false";
+  const trained = input.trainedOnly === true ? "true" : "false";
+  return `hub=${hub}|guideline=${guideline}|channel=${channel}|research_anchored=${researchAnchored}|trained=${trained}`;
 }
 
 async function sha256Hex(input: string): Promise<string> {

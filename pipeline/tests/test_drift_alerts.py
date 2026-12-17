@@ -1,17 +1,22 @@
 from datetime import date
 from typing import Any
 
+import httpx
+
+from src.extraction.gemini_extractor import validate_extraction_result
 from src.models import (
-    DEFAULT_GUIDELINE_SLUGS,
-    RawLiteratureRecord,
-    StudyExtractionSchema,
+    CANONICAL_19_GUIDELINE_SLUGS,
+    CreatorVideoExtractionSchema,
+    ExtractedClaim,
+    ProposedGuidelineDiff,
+    RawCreatorVideoRecord,
 )
-from src.scoring import compute_deterministic_score
+from src.notifications.discord import send_discord_review_alert
 from src.storage.supabase_store import SupabaseStore
 
 
 class _FakeResponse:
-    def __init__(self, data: list[dict[str, Any]]) -> None:
+    def __init__(self, data: Any) -> None:
         self.data = data
 
 
@@ -28,12 +33,27 @@ class _FakeTableQuery:
         self._op = "select"
         return self
 
+    def eq(self, col: str, val: Any) -> "_FakeTableQuery":
+        self._filters[col] = val
+        return self
+
+    def gt(self, col: str, val: Any) -> "_FakeTableQuery":
+        self._filters[f"{col}__gt"] = val
+        return self
+
+    def gte(self, col: str, val: Any) -> "_FakeTableQuery":
+        self._filters[f"{col}__gte"] = val
+        return self
+
     def in_(self, col: str, vals: list[Any]) -> "_FakeTableQuery":
         self._filters[col] = vals
         return self
 
     def order(self, col: str, desc: bool = False) -> "_FakeTableQuery":
         self._order = (col, desc)
+        return self
+
+    def limit(self, _count: int) -> "_FakeTableQuery":
         return self
 
     def upsert(self, payload: dict[str, Any], **_kwargs: Any) -> "_FakeTableQuery":
@@ -60,12 +80,7 @@ class _FakeTableQuery:
         if self.table_name == "studies" and self._op == "upsert":
             return _FakeResponse([{"id": "study-uuid-123"}])
         if self.table_name == "guidelines" and self._op == "select":
-            if self.client.guidelines_error is not None:
-                raise self.client.guidelines_error
             rows = list(self.client.guideline_rows)
-            slug_filter = self._filters.get("slug")
-            if slug_filter is not None:
-                rows = [r for r in rows if r["slug"] in slug_filter]
             if self._order is not None:
                 col, desc = self._order
                 rows = sorted(rows, key=lambda r: r.get(col, 0), reverse=desc)
@@ -76,172 +91,96 @@ class _FakeTableQuery:
 
 
 class _FakeSupabaseClient:
-    def __init__(
-        self,
-        guideline_rows: list[dict[str, Any]] | None = None,
-        guidelines_error: Exception | None = None,
-    ) -> None:
+    def __init__(self, guideline_rows: list[dict[str, Any]] | None = None) -> None:
         self.operations: list[tuple[str, str, Any]] = []
         self.guideline_rows: list[dict[str, Any]] = (
             [
-                {"id": "guideline-uuid-1", "slug": "weekly-volume", "display_order": 1},
-                {"id": "guideline-uuid-2", "slug": "rir-failure", "display_order": 2},
+                {
+                    "id": "guideline-uuid-sets",
+                    "slug": "sets-per-session",
+                    "hub": "Program Design & Volume",
+                    "variable_name": "Sets per Session",
+                    "evidence_grade": "A",
+                    "consensus_summary": "Current summary.",
+                    "practical_prescription": "3-8 hard sets.",
+                    "display_order": 5,
+                }
             ]
             if guideline_rows is None
             else guideline_rows
         )
-        self.guidelines_error = guidelines_error
 
     def table(self, name: str) -> _FakeTableQuery:
         return _FakeTableQuery(name, self)
 
 
-def test_drift_alerts_created_without_mutating_guidelines() -> None:
+def test_creator_video_and_proposed_diffs_never_mutate_guidelines() -> None:
     fake_client = _FakeSupabaseClient()
     store = SupabaseStore(client=fake_client)
 
-    record = RawLiteratureRecord(
-        doi="10.1007/s40279-025-0001",
-        title="Systematic Review and Meta-Analysis of Weekly Set Volume",
-        journal="Sports Medicine",
-        publication_year=2025,
-        published_at=date(2025, 11, 20),
-        primary_url="https://doi.org/10.1007/s40279-025-0001",
-        abstract_text="A systematic review and meta-analysis of resistance training weekly volume.",
-        full_text_content="f" * 1600,
-        inspection_depth="Full-Text",
-    )
-    extraction = StudyExtractionSchema(
-        study_design="meta_analysis",
-        population="Resistance-trained and untrained adults",
-        is_human=True,
-        is_trained_population=True,
-        is_acute_emg_only=False,
-        sample_size_n=520,
-        duration_weeks=None,
-        primary_outcome="Muscle hypertrophy",
-        summary_takeaway=(
-            "Higher weekly set volumes up to 20 sets produced greater hypertrophy. "
-            "Diminishing returns appeared beyond 20 sets per muscle group."
-        ),
-        limitations=["Heterogeneity in exercise selection."],
-        matched_guideline_slugs=["weekly-volume"],
-    )
-    scoring = compute_deterministic_score(extraction, record.inspection_depth)
-    assert scoring.should_create_drift_alert is True
+    baselines = store.fetch_guideline_baselines()
+    slug_to_id = {row["slug"]: row["id"] for row in baselines}
 
-    study_id, alerts_created = store.upsert_study_and_alerts(
-        record=record,
+    video = RawCreatorVideoRecord(
+        youtube_video_id="dQw4w9WgXcQ",
+        channel_id="UCSoSg7Zhjsjl1-Vo7coevDA",
+        creator_name="Jeff Nippard",
+        channel_url="https://www.youtube.com/channel/UCSoSg7Zhjsjl1-Vo7coevDA",
+        title="Optimal Sets Per Session for Hypertrophy",
+        publication_year=2026,
+        published_at=date(2026, 12, 10),
+        primary_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        video_embed_url="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+        description_text="https://doi.org/10.1007/s40279-024-02000-1",
+        ingestion_source="scheduled_rss",
+    )
+    extraction = CreatorVideoExtractionSchema(
+        primary_hub="Program Design & Volume",
+        summary_takeaway=(
+            "Per-session hypertrophy plateaus around 6 to 8 hard sets per muscle group. "
+            "Exceeding this threshold increases fatigue without proportional growth."
+        ),
+        extracted_claims=[
+            ExtractedClaim(
+                claim="Cap per-session muscle volume around 6-8 hard sets.",
+                variable_slug="sets-per-session",
+                evidence_context="Synthesizes per-session dose-response data.",
+            )
+        ],
+        limitations=["Most studies used 8-12 week durations."],
+        matched_guideline_slugs=["sets-per-session"],
+        cites_meta_analysis=True,
+        cites_human_rct=True,
+        is_trained_population=True,
+        referenced_dois_or_pmids=["10.1007/s40279-024-02000-1"],
+        proposed_guideline_diffs=[
+            ProposedGuidelineDiff(
+                guideline_slug="sets-per-session",
+                drift_type="update_proposal",
+                drift_rationale="Refines upper per-session cap to 6-8 hard sets.",
+                supporting_claims=["Cap per-session muscle volume around 6-8 hard sets."],
+                proposed_practical_prescription="3-8 hard sets / muscle / session",
+                proposed_consensus_summary="Updated non-verbatim consensus summary.",
+                proposed_evidence_grade="A",
+            )
+        ],
+    )
+    validated = validate_extraction_result(
         extraction=extraction,
-        scoring=scoring,
+        video=video,
+        guideline_baselines=[{"slug": s} for s in CANONICAL_19_GUIDELINE_SLUGS],
+    )
+
+    study_id = store.upsert_creator_video(
+        video=video,
+        extraction=validated,
         embedding=[0.01] * 768,
+        publication_status="published",
     )
-
-    assert study_id == "study-uuid-123"
-    assert alerts_created == 1
-
-    # Assert ZERO write operations on guidelines table
-    guideline_writes = [
-        op
-        for op in fake_client.operations
-        if op[0] == "guidelines" and op[1] in ("insert", "update", "upsert", "delete")
-    ]
-    assert guideline_writes == []
-
-    # Assert consensus_drift_alerts received a pending alert
-    alert_writes = [
-        op for op in fake_client.operations if op[0] == "consensus_drift_alerts"
-    ]
-    assert len(alert_writes) == 1
-    assert alert_writes[0][2]["status"] == "pending"
-    assert alert_writes[0][2]["guideline_id"] == "guideline-uuid-1"
-    assert alert_writes[0][2]["trigger_study_id"] == "study-uuid-123"
-
-
-def test_fetch_active_guideline_slugs_returns_ordered_slugs_without_mutating() -> None:
-    fake_client = _FakeSupabaseClient(
-        guideline_rows=[
-            {"id": "g-2", "slug": "range-of-motion", "display_order": 2},
-            {"id": "g-1", "slug": "weekly-volume", "display_order": 1},
-        ]
-    )
-    store = SupabaseStore(client=fake_client)
-
-    slugs = store.fetch_active_guideline_slugs()
-
-    assert slugs == ["weekly-volume", "range-of-motion"]
-    guideline_writes = [
-        op
-        for op in fake_client.operations
-        if op[0] == "guidelines" and op[1] in ("insert", "update", "upsert", "delete")
-    ]
-    assert guideline_writes == []
-
-
-def test_fetch_active_guideline_slugs_falls_back_when_empty_or_error() -> None:
-    empty_client = _FakeSupabaseClient(guideline_rows=[])
-    empty_store = SupabaseStore(client=empty_client)
-    assert empty_store.fetch_active_guideline_slugs() == list(DEFAULT_GUIDELINE_SLUGS)
-    assert [
-        op
-        for op in empty_client.operations
-        if op[0] == "guidelines" and op[1] in ("insert", "update", "upsert", "delete")
-    ] == []
-
-    error_client = _FakeSupabaseClient(guidelines_error=RuntimeError("db unavailable"))
-    error_store = SupabaseStore(client=error_client)
-    assert error_store.fetch_active_guideline_slugs() == list(DEFAULT_GUIDELINE_SLUGS)
-    assert [
-        op
-        for op in error_client.operations
-        if op[0] == "guidelines" and op[1] in ("insert", "update", "upsert", "delete")
-    ] == []
-
-
-def test_drift_alerts_created_for_dynamic_variable_slug_without_mutating_guidelines() -> None:
-    fake_client = _FakeSupabaseClient(
-        guideline_rows=[
-            {"id": "guideline-uuid-1", "slug": "weekly-volume", "display_order": 1},
-            {"id": "guideline-uuid-rom", "slug": "range-of-motion", "display_order": 6},
-        ]
-    )
-    store = SupabaseStore(client=fake_client)
-
-    record = RawLiteratureRecord(
-        doi="10.1007/s40279-025-0099",
-        title="Full vs Partial Range of Motion for Muscle Hypertrophy: A Systematic Review",
-        journal="Sports Medicine",
-        publication_year=2025,
-        published_at=date(2025, 11, 22),
-        primary_url="https://doi.org/10.1007/s40279-025-0099",
-        abstract_text="A systematic review comparing full and partial range of motion resistance training.",
-        full_text_content="r" * 1600,
-        inspection_depth="Full-Text",
-    )
-    extraction = StudyExtractionSchema(
-        study_design="systematic_review",
-        population="Resistance-trained and untrained adults",
-        is_human=True,
-        is_trained_population=True,
-        is_acute_emg_only=False,
-        sample_size_n=410,
-        duration_weeks=None,
-        primary_outcome="Muscle hypertrophy",
-        summary_takeaway=(
-            "Full range of motion and lengthened partials both promoted hypertrophy. "
-            "Lengthened-position training showed small advantages in distal muscle growth."
-        ),
-        limitations=["Varied joint angle definitions across included trials."],
-        matched_guideline_slugs=["range-of-motion"],
-    )
-    scoring = compute_deterministic_score(extraction, record.inspection_depth)
-    assert scoring.should_create_drift_alert is True
-
-    study_id, alerts_created = store.upsert_study_and_alerts(
-        record=record,
-        extraction=extraction,
-        scoring=scoring,
-        embedding=[0.02] * 768,
+    alerts_created = store.insert_proposed_guideline_diffs(
+        study_id=study_id,
+        diffs=validated.extraction.proposed_guideline_diffs,
+        slug_to_guideline_id=slug_to_id,
     )
 
     assert study_id == "study-uuid-123"
@@ -259,6 +198,80 @@ def test_drift_alerts_created_for_dynamic_variable_slug_without_mutating_guideli
     ]
     assert len(alert_writes) == 1
     assert alert_writes[0][2]["status"] == "pending"
-    assert alert_writes[0][2]["guideline_id"] == "guideline-uuid-rom"
+    assert alert_writes[0][2]["guideline_id"] == "guideline-uuid-sets"
     assert alert_writes[0][2]["trigger_study_id"] == "study-uuid-123"
-    assert "range-of-motion" in alert_writes[0][2]["drift_rationale"]
+    assert alert_writes[0][2]["drift_type"] == "update_proposal"
+
+
+def test_discord_review_alert_skips_when_nothing_queued_or_no_webhook() -> None:
+    called = False
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(204)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    assert (
+        send_discord_review_alert(
+            None,
+            queued_pending_videos=1,
+            queued_drift_alerts=1,
+            credits_used=10,
+            credits_cap=95,
+            items=[],
+            client=client,
+        )
+        is False
+    )
+    assert (
+        send_discord_review_alert(
+            "https://discord.com/api/webhooks/test/token",
+            queued_pending_videos=0,
+            queued_drift_alerts=0,
+            credits_used=10,
+            credits_cap=95,
+            items=[],
+            client=client,
+        )
+        is False
+    )
+    assert called is False
+
+
+def test_discord_review_alert_retries_once_on_429_and_succeeds() -> None:
+    attempts = 0
+    sleep_calls: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, text="rate limited")
+        body = request.content.decode("utf-8")
+        assert "New Creator Video Review Items Queued" in body
+        assert "14 / 95 used" in body
+        return httpx.Response(204)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    ok = send_discord_review_alert(
+        "https://discord.com/api/webhooks/test/token",
+        queued_pending_videos=1,
+        queued_drift_alerts=2,
+        credits_used=14,
+        credits_cap=95,
+        items=[
+            {
+                "creator_name": "Jeff Nippard",
+                "title": "Optimal Sets Per Session",
+                "slugs": ["sets-per-session"],
+            }
+        ],
+        client=client,
+        sleep_fn=sleep_calls.append,
+    )
+
+    assert ok is True
+    assert attempts == 2
+    assert len(sleep_calls) == 1

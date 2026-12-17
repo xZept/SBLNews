@@ -1,7 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { useFeedFilter } from "@/components/feed/feed-filter-context";
+import {
+  useFeedFilter,
+  type GuidelineFilterOption,
+} from "@/components/feed/feed-filter-context";
 import { FilterBar } from "@/components/feed/filter-bar";
 import { StudyCard } from "@/components/feed/study-card";
 import { BrandLogo } from "@/components/layout/brand-logo";
@@ -9,21 +12,38 @@ import { ArcadePagination } from "@/components/ui/arcade-pagination";
 import { Button } from "@/components/ui/button";
 import { FEED_PAGE_SIZE, paginateItems } from "@/lib/pagination";
 import { createClient } from "@/lib/supabase/client";
-import type { StudySummary } from "@/lib/queries/projections";
+import type {
+  CreatorVideoSummary,
+  CuratedChannel,
+} from "@/lib/queries/projections";
 
 interface FeedClientProps {
-  initialStudies: StudySummary[];
+  initialStudies: CreatorVideoSummary[];
+  channels?: CuratedChannel[];
+  guidelines?: GuidelineFilterOption[];
 }
 
-export function FeedClient({ initialStudies }: FeedClientProps) {
+export function FeedClient({
+  initialStudies,
+  channels,
+  guidelines,
+}: FeedClientProps) {
   const {
     tab,
     setTab,
-    studyDesign,
-    setStudyDesign,
+    hub,
+    setHub,
+    guidelineSlug,
+    setGuidelineSlug,
+    channelId,
+    setChannelId,
+    researchAnchoredOnly,
+    setResearchAnchoredOnly,
     trainedOnly,
     setTrainedOnly,
     setTotalCount,
+    channels: ctxChannels,
+    guidelines: ctxGuidelines,
   } = useFeedFilter();
   const [currentPage, setCurrentPage] = React.useState(1);
   const [votedStudyIds, setVotedStudyIds] = React.useState<Set<string>>(
@@ -32,7 +52,7 @@ export function FeedClient({ initialStudies }: FeedClientProps) {
 
   React.useEffect(() => {
     setCurrentPage(1);
-  }, [tab, studyDesign, trainedOnly]);
+  }, [tab, hub, guidelineSlug, channelId, researchAnchoredOnly, trainedOnly]);
 
   React.useEffect(() => {
     let mounted = true;
@@ -61,7 +81,19 @@ export function FeedClient({ initialStudies }: FeedClientProps) {
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
 
     let items = initialStudies.filter((study) => {
-      if (studyDesign !== "all" && study.study_design !== studyDesign) {
+      if (hub !== "all" && study.primary_hub !== hub) {
+        return false;
+      }
+      if (
+        guidelineSlug !== "all" &&
+        !study.matched_guideline_slugs.includes(guidelineSlug)
+      ) {
+        return false;
+      }
+      if (channelId !== "all" && study.channel_id !== channelId) {
+        return false;
+      }
+      if (researchAnchoredOnly && !study.has_research_anchor) {
         return false;
       }
       if (trainedOnly && !study.is_trained_population) {
@@ -81,23 +113,34 @@ export function FeedClient({ initialStudies }: FeedClientProps) {
         if (a.published_at !== b.published_at) {
           return b.published_at.localeCompare(a.published_at);
         }
-        return b.quality_score - a.quality_score;
+        return b.upvote_count - a.upvote_count;
       }
       if (tab === "weekly") {
-        if (a.quality_score !== b.quality_score) {
-          return b.quality_score - a.quality_score;
+        if (a.upvote_count !== b.upvote_count) {
+          return b.upvote_count - a.upvote_count;
         }
-        return b.upvote_count - a.upvote_count;
+        return b.published_at.localeCompare(a.published_at);
       }
       // "top"
       if (a.upvote_count !== b.upvote_count) {
         return b.upvote_count - a.upvote_count;
       }
-      return b.quality_score - a.quality_score;
+      if (a.comment_count !== b.comment_count) {
+        return b.comment_count - a.comment_count;
+      }
+      return b.published_at.localeCompare(a.published_at);
     });
 
     return items;
-  }, [initialStudies, tab, studyDesign, trainedOnly]);
+  }, [
+    initialStudies,
+    tab,
+    hub,
+    guidelineSlug,
+    channelId,
+    researchAnchoredOnly,
+    trainedOnly,
+  ]);
 
   const paginated = React.useMemo(
     () => paginateItems(filteredAndSorted, currentPage, FEED_PAGE_SIZE),
@@ -110,7 +153,10 @@ export function FeedClient({ initialStudies }: FeedClientProps) {
 
   function handleResetFilters() {
     setTab("daily");
-    setStudyDesign("all");
+    setHub("all");
+    setGuidelineSlug("all");
+    setChannelId("all");
+    setResearchAnchoredOnly(false);
     setTrainedOnly(false);
     setCurrentPage(1);
   }
@@ -121,11 +167,19 @@ export function FeedClient({ initialStudies }: FeedClientProps) {
         mode="filters-only"
         tab={tab}
         onTabChange={setTab}
-        studyDesign={studyDesign}
-        onStudyDesignChange={setStudyDesign}
+        hub={hub}
+        onHubChange={setHub}
+        guidelineSlug={guidelineSlug}
+        onGuidelineSlugChange={setGuidelineSlug}
+        channelId={channelId}
+        onChannelIdChange={setChannelId}
+        researchAnchoredOnly={researchAnchoredOnly}
+        onResearchAnchoredOnlyChange={setResearchAnchoredOnly}
         trainedOnly={trainedOnly}
         onTrainedOnlyChange={setTrainedOnly}
         totalCount={filteredAndSorted.length}
+        channels={channels ?? ctxChannels}
+        guidelines={guidelines ?? ctxGuidelines}
       />
 
       {filteredAndSorted.length === 0 ? (
@@ -137,10 +191,11 @@ export function FeedClient({ initialStudies }: FeedClientProps) {
             QUEST LOG EMPTY
           </p>
           <h2 className="mt-2 font-display text-lg font-bold text-ink">
-            No matching studies found
+            No matching creator videos found
           </h2>
           <p className="mx-auto mt-2 max-w-[65ch] text-sm text-muted">
-            No published studies matched your current tab and filter combination.
+            No published creator videos matched your current tab and filter
+            combination.
           </p>
           <Button
             type="button"

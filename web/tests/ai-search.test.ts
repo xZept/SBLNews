@@ -100,24 +100,36 @@ function makeStudy(
   return {
     citation_label: labels[index] ?? "S5",
     id: `11111111-1111-4111-8111-11111111111${index + 1}`,
-    title: `Resistance Training Study ${index + 1}`,
-    journal: "Journal of Strength and Conditioning Research",
+    youtube_video_id: `vid0000000${index + 1}`,
+    creator_name: "Jeff Nippard",
+    title: `Creator Evidence Breakdown ${index + 1}`,
     publication_year: 2025,
-    primary_url: `https://pubmed.ncbi.nlm.nih.gov/1000000${index + 1}/`,
-    study_design: "rct",
-    population: "Resistance-trained adults",
-    is_trained_population: true,
-    sample_size_n: 48,
-    duration_weeks: 10,
-    primary_outcome: "Quadriceps muscle thickness via ultrasound",
+    published_at: "2025-09-15T12:00:00.000Z",
+    primary_url: `https://www.youtube.com/watch?v=vid0000000${index + 1}`,
+    primary_hub: "Program Design & Volume",
+    matched_guideline_slugs: ["sets-per-session", "weekly-set-volume"],
     summary_takeaway:
       "Lengthened partials produced comparable or greater distal hypertrophy than full ROM.",
-    limitations: [
-      "Small sample size per group",
-      "Short 10-week intervention window",
+    extracted_claims: [
+      {
+        claim: "4 to 6 hard sets per muscle per session approaches per-session stimulus cap.",
+        variable_slug: "sets-per-session",
+        evidence_context: "Cites 2024 volume meta-regression",
+      },
     ],
-    inspection_depth: "Full-Text",
-    quality_score: 88,
+    limitations: [
+      "Short 10-week intervention window in cited RCT",
+      "Mostly young resistance-trained males",
+    ],
+    research_anchors: [
+      {
+        label: "Pelland et al. (2024) Volume Meta-Regression",
+        url: "https://doi.org/10.1007/s40279-024-00001-x",
+        doi: "10.1007/s40279-024-00001-x",
+        pubmed_id: null,
+      },
+    ],
+    is_trained_population: true,
     ...overrides,
   };
 }
@@ -174,20 +186,24 @@ const TEST_CONFIG: AiSearchConfig = {
 };
 
 describe("AiSearchRequestSchema validation", () => {
-  it("accepts valid 3..300 char queries and preprocesses filters", () => {
+  it("accepts valid 3..300 char queries and preprocesses creator-video filters", () => {
     const parsed = AiSearchRequestSchema.safeParse({
       q: "  lengthened partials vs full ROM  ",
-      study_design: "meta_analysis",
-      min_duration_weeks: "8",
-      trained_only: "true",
+      hub: "Execution, Selection & Intensity",
+      guidelineSlug: "range-of-motion",
+      channelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
+      researchAnchoredOnly: "true",
+      trainedOnly: "true",
     });
 
     expect(parsed.success).toBe(true);
     if (parsed.success) {
       expect(parsed.data.q).toBe("lengthened partials vs full ROM");
-      expect(parsed.data.study_design).toBe("meta_analysis");
-      expect(parsed.data.min_duration_weeks).toBe(8);
-      expect(parsed.data.trained_only).toBe(true);
+      expect(parsed.data.hub).toBe("Execution, Selection & Intensity");
+      expect(parsed.data.guidelineSlug).toBe("range-of-motion");
+      expect(parsed.data.channelId).toBe("UC68TLK0mAEzUyHx5x5k-S1Q");
+      expect(parsed.data.researchAnchoredOnly).toBe(true);
+      expect(parsed.data.trainedOnly).toBe(true);
     }
   });
 
@@ -216,38 +232,68 @@ describe("normalizeAiQueryKey deterministic cache keys (US3)", () => {
   it("produces identical 64-char SHA-256 keys across casing, whitespace, and edge punctuation", async () => {
     const a = await normalizeAiQueryKey({
       q: "  Lengthened   Partials vs Full ROM?! ",
-      study_design: "meta_analysis",
-      min_duration_weeks: 8,
-      trained_only: true,
+      hub: "Execution, Selection & Intensity",
+      guidelineSlug: "range-of-motion",
+      channelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
+      researchAnchoredOnly: true,
+      trainedOnly: true,
     });
     const b = await normalizeAiQueryKey({
       q: "...lengthened partials vs full rom",
-      study_design: "meta_analysis",
-      min_duration_weeks: 8,
-      trained_only: true,
+      hub: "Execution, Selection & Intensity",
+      guidelineSlug: "range-of-motion",
+      channelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
+      researchAnchoredOnly: true,
+      trainedOnly: true,
     });
 
     expect(a.cacheKey).toHaveLength(64);
     expect(a.cacheKey).toBe(b.cacheKey);
     expect(a.normalizedQuery).toBe("lengthened partials vs full rom");
-    expect(a.filterSignature).toBe("design=meta_analysis|min_weeks=8|trained=true");
+    expect(a.filterSignature).toBe(
+      "hub=Execution, Selection & Intensity|guideline=range-of-motion|channel=UC68TLK0mAEzUyHx5x5k-S1Q|research_anchored=true|trained=true"
+    );
   });
 
-  it("produces distinct keys when deterministic filters differ", async () => {
+  it("produces distinct keys when deterministic creator-video filters differ", async () => {
     const base = await normalizeAiQueryKey({
       q: "lengthened partials hypertrophy",
     });
-    const filtered = await normalizeAiQueryKey({
+    const withHub = await normalizeAiQueryKey({
       q: "lengthened partials hypertrophy",
-      trained_only: true,
+      hub: "Program Design & Volume",
+    });
+    const withGuideline = await normalizeAiQueryKey({
+      q: "lengthened partials hypertrophy",
+      guidelineSlug: "sets-per-session",
+    });
+    const withChannel = await normalizeAiQueryKey({
+      q: "lengthened partials hypertrophy",
+      channelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
+    });
+    const withResearchAnchor = await normalizeAiQueryKey({
+      q: "lengthened partials hypertrophy",
+      researchAnchoredOnly: true,
+    });
+    const withTrained = await normalizeAiQueryKey({
+      q: "lengthened partials hypertrophy",
+      trainedOnly: true,
     });
 
-    expect(base.cacheKey).not.toBe(filtered.cacheKey);
+    const keys = new Set([
+      base.cacheKey,
+      withHub.cacheKey,
+      withGuideline.cacheKey,
+      withChannel.cacheKey,
+      withResearchAnchor.cacheKey,
+      withTrained.cacheKey,
+    ]);
+    expect(keys.size).toBe(6);
   });
 });
 
-describe("buildAiStudyContext <2,000-token budget", () => {
-  it("keeps normal 5-study context strictly under 2,000 tokens", () => {
+describe("buildAiStudyContext <2,000-token budget & zero transcript leakage", () => {
+  it("keeps normal 5-video context strictly under 2,000 tokens and includes creator-video metadata", () => {
     const studies = Array.from({ length: 5 }, (_, i) => makeStudy(i));
     const built = buildAiStudyContext(studies);
 
@@ -256,15 +302,25 @@ describe("buildAiStudyContext <2,000-token budget", () => {
     expect(estimateTokenCount(built.contextText)).toBeLessThan(2000);
     expect(built.contextText).toContain("[S1]");
     expect(built.contextText).toContain("[S5]");
+    expect(built.contextText).toContain("Jeff Nippard, 2025");
+    expect(built.contextText).toContain("Hub: Program Design & Volume");
+    expect(built.contextText).toContain("Claims:");
+    expect(built.contextText).toContain("Research Anchors:");
   });
 
-  it("caps oversized study text fields and drops beyond top 3 if needed to stay <2,000 tokens", () => {
-    const huge = "Very long scientific outcome description. ".repeat(150);
+  it("caps oversized creator-video fields and drops beyond top 3 if needed to stay <2,000 tokens", () => {
+    const huge = "Very long creator evidence breakdown description. ".repeat(150);
     const studies = Array.from({ length: 5 }, (_, i) =>
       makeStudy(i, {
         title: huge,
-        primary_outcome: huge,
         summary_takeaway: huge,
+        extracted_claims: [
+          {
+            claim: huge,
+            variable_slug: "sets-per-session",
+            evidence_context: huge,
+          },
+        ],
         limitations: [huge, huge, huge, huge],
       })
     );
@@ -274,6 +330,20 @@ describe("buildAiStudyContext <2,000-token budget", () => {
     expect(built.estimatedTokens).toBeLessThan(2000);
     expect(built.includedStudies.length).toBeGreaterThanOrEqual(3);
     expect(built.includedStudies.length).toBeLessThanOrEqual(5);
+  });
+
+  it("never leaks raw transcript fields into prompt context", () => {
+    const secretTranscript = "SECRET_RAW_TRANSCRIPT_VERBATIM_LEAK_TOKEN_9981";
+    const poisonedStudy = {
+      ...makeStudy(0),
+      raw_transcript: secretTranscript,
+      transcript: secretTranscript,
+      rawTranscript: secretTranscript,
+    } as AiCitationStudy;
+
+    const built = buildAiStudyContext([poisonedStudy]);
+
+    expect(built.contextText).not.toContain(secretTranscript);
   });
 });
 
@@ -443,7 +513,7 @@ describe("/api/ai-search auth, cache, quota & failover guards (US1, US3, US4)", 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         q: "obscure nonexistent protocol",
-        study_design: "meta_analysis",
+        hub: "Program Design & Volume",
       }),
     });
 
@@ -608,16 +678,18 @@ describe("synthesizeWithFailover 3-tier failover (US4)", () => {
 });
 
 describe("buildAskAiReturnPath filter preservation (T030)", () => {
-  it("preserves q, study_design, min_duration_weeks, and trained_only across OAuth return path", () => {
+  it("preserves q, hub, guideline_slug, channel_id, research_anchored_only, and trained_only across OAuth return path", () => {
     const returnPath = buildAskAiReturnPath({
       query: "lengthened partials",
-      studyDesign: "rct",
-      minDurationWeeks: "12",
+      hub: "Execution, Selection & Intensity",
+      guidelineSlug: "range-of-motion",
+      channelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
+      researchAnchoredOnly: true,
       trainedOnly: true,
     });
 
     expect(returnPath).toBe(
-      "/search?ai=1&q=lengthened+partials&study_design=rct&min_duration_weeks=12&trained_only=true"
+      "/search?ai=1&q=lengthened+partials&hub=Execution%2C+Selection+%26+Intensity&guideline_slug=range-of-motion&channel_id=UC68TLK0mAEzUyHx5x5k-S1Q&research_anchored_only=true&trained_only=true"
     );
   });
 });

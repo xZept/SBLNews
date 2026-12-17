@@ -2,21 +2,26 @@
 
 import { revalidatePath } from "next/cache";
 import { AdminAuthError, assertAdmin } from "@/lib/supabase/admin-guard";
-import type { GuidelineChangelogEntry } from "@/lib/queries/projections";
+import { ingestManualCreatorVideoUrl } from "@/lib/ingestion/manual-youtube-ingest";
+import type {
+  GuidelineChangelogEntry,
+  ResearchAnchor,
+} from "@/lib/queries/projections";
 import {
-  AddSecondaryCommentarySchema,
   CreateGuidelineVariableSchema,
   DeleteGuidelineVariableSchema,
   ModerateStudySchema,
   ResolveConsensusDriftSchema,
+  SubmitCreatorVideoUrlSchema,
   UpdateGuidelineVariableSchema,
   mergePrimaryAnchorStudy,
   slugifyGuidelineVariableName,
-  type AddSecondaryCommentaryInput,
   type CreateGuidelineVariableInput,
   type DeleteGuidelineVariableInput,
   type ModerateStudyInput,
+  type ResearchAnchorInput,
   type ResolveConsensusDriftInput,
+  type SubmitCreatorVideoUrlInput,
   type UpdateGuidelineVariableInput,
 } from "@/lib/validations/moderation";
 
@@ -27,6 +32,82 @@ export type ModerationActionResult =
       error: "UNAUTHORIZED" | "FORBIDDEN" | "VALIDATION_ERROR" | "DB_ERROR";
       message: string;
     };
+
+export type SubmitCreatorVideoActionResult =
+  | {
+      ok: true;
+      studyId: string;
+      youtubeVideoId: string;
+      title: string;
+      creatorName: string;
+      diffsQueued: number;
+      creditsUsedThisMonth: number;
+      message: string;
+    }
+  | {
+      ok: false;
+      error:
+        | "UNAUTHORIZED"
+        | "FORBIDDEN"
+        | "VALIDATION_ERROR"
+        | "INVALID_URL"
+        | "DUPLICATE_VIDEO"
+        | "QUOTA_DEFERRED"
+        | "NO_NATIVE_CAPTIONS"
+        | "INGESTION_FAILED";
+      message: string;
+      studyId?: string;
+      creditsUsedThisMonth?: number;
+    };
+
+function mergeResearchAnchorsList(
+  existingRaw: unknown,
+  incoming: readonly ResearchAnchorInput[] | undefined
+): ResearchAnchor[] {
+  const existing: ResearchAnchor[] = Array.isArray(existingRaw)
+    ? existingRaw
+        .filter(
+          (entry): entry is Record<string, unknown> =>
+            typeof entry === "object" &&
+            entry !== null &&
+            typeof (entry as Record<string, unknown>).label === "string" &&
+            typeof (entry as Record<string, unknown>).url === "string"
+        )
+        .map((entry) => ({
+          label: entry.label as string,
+          url: entry.url as string,
+          doi: typeof entry.doi === "string" ? entry.doi : null,
+          pubmed_id:
+            typeof entry.pubmed_id === "string" ? entry.pubmed_id : null,
+        }))
+    : [];
+
+  if (!incoming || incoming.length === 0) {
+    return existing;
+  }
+
+  const deduped: ResearchAnchor[] = [];
+  const seenUrls = new Set<string>();
+
+  for (const anchor of [
+    ...existing,
+    ...incoming.map((item) => ({
+      label: item.label,
+      url: item.url,
+      doi: item.doi ?? null,
+      pubmed_id: item.pubmed_id ?? null,
+    })),
+  ]) {
+    const key = anchor.url.trim().toLowerCase();
+    if (!key || seenUrls.has(key)) {
+      continue;
+    }
+    seenUrls.add(key);
+    deduped.push(anchor);
+  }
+
+  return deduped;
+}
 
 function mapAuthError(err: unknown): ModerationActionResult {
   if (err instanceof AdminAuthError) {
@@ -62,21 +143,38 @@ export async function moderateStudyAction(
     };
   }
 
-  const { studyId, decision } = parsed.data;
+  const { studyId, decision, researchAnchors } = parsed.data;
+  const updatePayload: {
+    publication_status: "published" | "rejected";
+    research_anchors?: ResearchAnchor[];
+  } = {
+    publication_status: decision,
+  };
+
+  if (researchAnchors !== undefined) {
+    updatePayload.research_anchors = researchAnchors.map((item) => ({
+      label: item.label,
+      url: item.url,
+      doi: item.doi ?? null,
+      pubmed_id: item.pubmed_id ?? null,
+    }));
+  }
+
   const { error } = await adminCtx.supabase
     .from("studies")
-    .update({ publication_status: decision })
+    .update(updatePayload)
     .eq("id", studyId);
 
   if (error) {
     return {
       ok: false,
       error: "DB_ERROR",
-      message: "Failed to update study publication status.",
+      message: "Failed to update creator video publication status.",
     };
   }
 
   revalidatePath("/");
+  revalidatePath("/search");
   revalidatePath(`/study/${studyId}`);
   revalidatePath("/admin/review");
 
@@ -84,8 +182,8 @@ export async function moderateStudyAction(
     ok: true,
     message:
       decision === "published"
-        ? "Study approved and published to feed."
-        : "Study rejected.",
+        ? "Creator video approved and published to feed."
+        : "Creator video rejected.",
   };
 }
 
@@ -115,6 +213,7 @@ export async function resolveConsensusDriftAction(
     updatedEvidenceGrade,
     updatedConsensusSummary,
     updatedPracticalPrescription,
+    researchAnchors,
   } = parsed.data;
 
   const { data: alert, error: alertFetchError } = await adminCtx.supabase
@@ -145,7 +244,9 @@ export async function resolveConsensusDriftAction(
     const { data: guideline, error: guidelineFetchError } =
       await adminCtx.supabase
         .from("guidelines")
-        .select("id, anchor_study_ids, changelog, practical_prescription")
+        .select(
+          "id, anchor_study_ids, research_anchors, changelog, practical_prescription"
+        )
         .eq("id", alert.guideline_id)
         .maybeSingle();
 
@@ -162,6 +263,11 @@ export async function resolveConsensusDriftAction(
       : [];
     const nextAnchorIds = Array.from(
       new Set([...existingAnchors, alert.trigger_study_id as string])
+    );
+
+    const nextResearchAnchors = mergeResearchAnchorsList(
+      guideline.research_anchors,
+      researchAnchors
     );
 
     const existingChangelog = Array.isArray(guideline.changelog)
@@ -184,6 +290,7 @@ export async function resolveConsensusDriftAction(
         practical_prescription:
           updatedPracticalPrescription ?? guideline.practical_prescription,
         anchor_study_ids: nextAnchorIds,
+        research_anchors: nextResearchAnchors,
         changelog: nextChangelog,
         updated_at: nowIso,
       })
@@ -230,55 +337,43 @@ export async function resolveConsensusDriftAction(
   };
 }
 
-export async function addSecondaryCommentaryAction(
-  input: AddSecondaryCommentaryInput
-): Promise<ModerationActionResult> {
+export async function submitCreatorVideoUrlAction(
+  input: SubmitCreatorVideoUrlInput
+): Promise<SubmitCreatorVideoActionResult> {
   let adminCtx;
   try {
     adminCtx = await assertAdmin();
   } catch (err) {
-    return mapAuthError(err);
+    const authErr = mapAuthError(err);
+    return {
+      ok: false,
+      error: authErr.ok ? "FORBIDDEN" : (authErr.error as "UNAUTHORIZED" | "FORBIDDEN"),
+      message: authErr.message,
+    };
   }
 
-  const parsed = AddSecondaryCommentarySchema.safeParse(input);
+  const parsed = SubmitCreatorVideoUrlSchema.safeParse(input);
   if (!parsed.success) {
     return {
       ok: false,
       error: "VALIDATION_ERROR",
       message:
-        parsed.error.issues[0]?.message ?? "Invalid secondary commentary input",
+        parsed.error.issues[0]?.message ?? "Invalid creator video URL input",
     };
   }
 
-  const { studyId, platform, creatorName, title, url } = parsed.data;
+  const cleanAnchorUrls = (parsed.data.researchAnchorUrls ?? [])
+    .map((u) => u.trim())
+    .filter(Boolean);
 
-  const { error } = await adminCtx.supabase
-    .from("secondary_commentaries")
-    .insert({
-      study_id: studyId,
-      platform,
-      creator_name: creatorName,
-      title,
-      url,
-    });
+  const result = await ingestManualCreatorVideoUrl({
+    videoUrl: parsed.data.videoUrl,
+    submittedBy: adminCtx.user.id,
+    researchAnchorUrls: cleanAnchorUrls,
+  });
 
-  if (error) {
-    return {
-      ok: false,
-      error: "DB_ERROR",
-      message: "Failed to attach secondary commentary.",
-    };
-  }
-
-  revalidatePath("/");
-  revalidatePath("/guidelines");
-  revalidatePath(`/study/${studyId}`);
   revalidatePath("/admin/review");
-
-  return {
-    ok: true,
-    message: "Secondary commentary attached to study thread.",
-  };
+  return result;
 }
 
 export async function createGuidelineVariableAction(

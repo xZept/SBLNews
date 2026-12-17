@@ -35,12 +35,24 @@ function getVariableTileStyle(hub: GuidelineHubType): {
   icon: PixelEmblemIcon;
 } {
   switch (hub) {
-    case "Hypertrophy":
+    case "Program Design & Volume":
       return { bgClassName: "bg-badge-meta", icon: "barbell" };
-    case "Maximal Strength":
+    case "Execution, Selection & Intensity":
       return { bgClassName: "bg-badge-rct", icon: "lightning" };
-    case "Recovery & Nutrition":
+    case "Recovery, Nutrition & Progress":
       return { bgClassName: "bg-badge-fulltext", icon: "recovery" };
+  }
+}
+
+function getSafeExternalUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -72,7 +84,7 @@ export function VariableDirectory({
         </h2>
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-mono text-xs uppercase tracking-wider text-muted">
-            {guidelines.length} ACTIVE VARIABLES · ANCHORED TO META-ANALYSES
+            {guidelines.length} ACTIVE VARIABLES · CREATOR-VIDEO &amp; RESEARCH ANCHORED
           </span>
           <AdminAddVariablePanel anchorStudyOptions={anchorStudyOptions} />
         </div>
@@ -135,14 +147,14 @@ export function VariableDirectory({
                       <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-muted">
                         <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
-                          Anchor Citations ({guideline.anchorStudies.length})
+                          Creator-Video Anchors ({guideline.anchorStudies.length})
                         </span>
                       </div>
 
                       {guideline.anchorStudies.length === 0 ? (
                         <p className="font-mono text-[11px] text-muted">
-                          Baseline consensus seeded — awaiting linked anchor
-                          meta-analysis.
+                          Baseline consensus seeded — awaiting linked
+                          creator-video anchor.
                         </p>
                       ) : (
                         <ul className="divide-y divide-divider border-t border-divider">
@@ -152,10 +164,13 @@ export function VariableDirectory({
                                 href={`/study/${study.id}`}
                                 className="group flex items-start justify-between gap-2 py-2 text-xs transition-colors hover:text-accent"
                               >
-                                <span className="line-clamp-2 font-medium text-ink group-hover:text-accent">
-                                  {study.title}
-                                  <span className="ml-1 font-mono text-[11px] text-muted">
-                                    ({study.publication_year})
+                                <span className="min-w-0">
+                                  <span className="line-clamp-2 block font-medium text-ink group-hover:text-accent">
+                                    {study.title}
+                                  </span>
+                                  <span className="mt-0.5 block font-mono text-[11px] text-muted">
+                                    {study.creator_name} ·{" "}
+                                    {study.publication_year}
                                   </span>
                                 </span>
                                 <ArrowUpRight
@@ -168,6 +183,67 @@ export function VariableDirectory({
                         </ul>
                       )}
                     </div>
+
+                    {guideline.research_anchors.length > 0 && (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-muted">
+                          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            Peer-Reviewed Anchors (
+                            {guideline.research_anchors.length})
+                          </span>
+                        </div>
+                        <ul className="divide-y divide-divider border-t border-divider">
+                          {guideline.research_anchors.map((anchor, idx) => {
+                            const safeUrl = getSafeExternalUrl(anchor.url);
+                            const identifierText = anchor.doi
+                              ? `DOI: ${anchor.doi}`
+                              : anchor.pubmed_id
+                                ? `PubMed: ${anchor.pubmed_id}`
+                                : null;
+
+                            return (
+                              <li key={`${anchor.url}-${idx}`} className="py-2">
+                                {safeUrl ? (
+                                  <a
+                                    href={safeUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="group flex items-start justify-between gap-2 text-xs transition-colors hover:text-accent"
+                                  >
+                                    <span className="min-w-0">
+                                      <span className="line-clamp-2 block font-medium text-ink group-hover:text-accent">
+                                        {anchor.label}
+                                      </span>
+                                      {identifierText && (
+                                        <span className="mt-0.5 block font-mono text-[11px] text-muted">
+                                          {identifierText}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <ArrowUpRight
+                                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted group-hover:text-accent"
+                                      aria-hidden="true"
+                                    />
+                                  </a>
+                                ) : (
+                                  <div className="text-xs">
+                                    <span className="block font-medium text-ink">
+                                      {anchor.label}
+                                    </span>
+                                    {identifierText && (
+                                      <span className="mt-0.5 block font-mono text-[11px] text-muted">
+                                        {identifierText}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -193,7 +269,7 @@ export function VariableDirectory({
                           href={`/study/${latestChange.study_id}`}
                           className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-accent underline underline-offset-2 hover:text-ink"
                         >
-                          View trigger study
+                          View trigger video
                           <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                         </Link>
                       )}

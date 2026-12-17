@@ -1,17 +1,45 @@
 import { ShieldCheck } from "@/components/ui/pixel-icons";
 import { ConsensusDriftCard } from "@/components/admin/consensus-drift-card";
+import { ManualVideoSubmissionForm } from "@/components/admin/manual-video-submission-form";
 import { PendingStudiesTable } from "@/components/admin/pending-studies-table";
-import { SecondaryCommentaryForm } from "@/components/admin/secondary-commentary-form";
 import { Badge } from "@/components/ui/badge";
-import { getPendingReviewQueue } from "@/lib/queries/admin";
+import { Card } from "@/components/ui/card";
+import {
+  fetchMonthlyCaptionCreditUsage,
+  getPendingReviewQueue,
+} from "@/lib/queries/admin";
+import type { VideoIngestionStatusType } from "@/lib/queries/projections";
 import { requireAdminPage } from "@/lib/supabase/admin-guard";
 
 export const dynamic = "force-dynamic";
 
+function getLedgerStatusBadgeVariant(
+  status: VideoIngestionStatusType
+): "fulltext" | "abstract" | "trained" | "muted" {
+  switch (status) {
+    case "processed":
+      return "fulltext";
+    case "skipped_no_captions":
+    case "deferred_quota_cap":
+      return "trained";
+    case "failed_transient":
+      return "abstract";
+    default:
+      return "muted";
+  }
+}
+
 export default async function AdminReviewPage() {
   const { profile } = await requireAdminPage();
-  const { pendingStudies, pendingAlerts, recentPublishedStudies } =
-    await getPendingReviewQueue();
+  const [{ pendingStudies, pendingAlerts }, creditUsage] = await Promise.all([
+    getPendingReviewQueue(),
+    fetchMonthlyCaptionCreditUsage(),
+  ]);
+
+  const usagePercent = Math.min(
+    100,
+    Math.round((creditUsage.usedThisMonth / Math.max(1, creditUsage.cap)) * 100)
+  );
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
@@ -21,7 +49,7 @@ export default async function AdminReviewPage() {
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-pixel text-lg font-bold uppercase tracking-wider text-ink sm:text-xl">
-            MODERATION &amp; CONSENSUS DRIFT QUEUE
+            CREATOR VIDEO &amp; CONSENSUS DRIFT QUEUE
           </h1>
           <Badge variant="accent" className="gap-1">
             <ShieldCheck className="h-3.5 w-3.5" />
@@ -29,12 +57,104 @@ export default async function AdminReviewPage() {
           </Badge>
         </div>
         <p className="max-w-[72ch] text-sm text-muted">
-          Human-in-the-loop (HITL) governance queue. Review pending studies
-          before publishing, resolve Consensus Drift alerts to update the
-          Living Evidence Matrix, and attach secondary creator commentary to
-          existing study threads.
+          Human-in-the-loop (HITL) governance queue. Submit ad-hoc long-form
+          creator videos, monitor monthly native-caption credits, resolve
+          19-variable Consensus Drift diffs, and moderate pending creator
+          videos.
         </p>
       </header>
+
+      <section aria-labelledby="manual-submit-heading" className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2
+            id="manual-submit-heading"
+            className="font-pixel text-sm font-bold uppercase tracking-wider text-ink"
+          >
+            MANUAL CREATOR VIDEO SUBMISSION
+          </h2>
+          <Badge variant="muted">Native Captions Only</Badge>
+        </div>
+        <ManualVideoSubmissionForm />
+      </section>
+
+      <section aria-labelledby="caption-credits-heading" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            id="caption-credits-heading"
+            className="font-pixel text-sm font-bold uppercase tracking-wider text-ink"
+          >
+            MONTHLY CAPTION CREDIT METER ({creditUsage.billingMonth})
+          </h2>
+          <Badge
+            variant={
+              creditUsage.usedThisMonth >= creditUsage.cap
+                ? "abstract"
+                : "fulltext"
+            }
+          >
+            {creditUsage.usedThisMonth} / {creditUsage.cap} Credits Used
+          </Badge>
+        </div>
+
+        <Card className="space-y-4 p-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between font-mono text-xs text-muted">
+              <span>Supadata Native-Only Monthly Budget</span>
+              <span className="font-semibold text-ink">{usagePercent}%</span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuenow={creditUsage.usedThisMonth}
+              aria-valuemin={0}
+              aria-valuemax={creditUsage.cap}
+              className="h-3 w-full overflow-hidden rounded-sm border border-border bg-canvas"
+            >
+              <div
+                className="h-full bg-accent-ink transition-all"
+                style={{ width: `${usagePercent}%` }}
+              />
+            </div>
+          </div>
+
+          {creditUsage.recentAttempts.length > 0 && (
+            <div className="space-y-2 border-t border-divider pt-3">
+              <p className="font-mono text-[11px] font-semibold uppercase text-muted">
+                Recent Ingestion Ledger Attempts
+              </p>
+              <ul className="divide-y divide-divider text-xs">
+                {creditUsage.recentAttempts.slice(0, 8).map((attempt) => (
+                  <li
+                    key={attempt.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="truncate font-mono font-semibold text-ink">
+                        {attempt.video_title || attempt.youtube_video_id}
+                      </p>
+                      {attempt.detail_message && (
+                        <p className="truncate font-mono text-[11px] text-muted">
+                          {attempt.detail_message}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 font-mono">
+                      <Badge variant="muted">{attempt.source}</Badge>
+                      <Badge
+                        variant={getLedgerStatusBadgeVariant(attempt.status)}
+                      >
+                        {attempt.status}
+                      </Badge>
+                      <span className="text-[11px] font-semibold text-ink">
+                        {attempt.credits_charged} cr
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Card>
+      </section>
 
       <section aria-labelledby="drift-heading" className="space-y-4">
         <div className="flex items-center justify-between">
@@ -70,7 +190,7 @@ export default async function AdminReviewPage() {
             id="pending-studies-heading"
             className="font-pixel text-sm font-bold uppercase tracking-wider text-ink"
           >
-            PENDING STUDIES QUEUE
+            PENDING CREATOR VIDEOS QUEUE
           </h2>
           <Badge variant={pendingStudies.length > 0 ? "rct" : "muted"}>
             {pendingStudies.length} Pending
@@ -78,16 +198,6 @@ export default async function AdminReviewPage() {
         </div>
 
         <PendingStudiesTable studies={pendingStudies} />
-      </section>
-
-      <section aria-labelledby="commentary-heading" className="space-y-4">
-        <h2
-          id="commentary-heading"
-          className="font-pixel text-sm font-bold uppercase tracking-wider text-ink"
-        >
-          ATTACH COMMENTARY
-        </h2>
-        <SecondaryCommentaryForm studies={recentPublishedStudies} />
       </section>
     </div>
   );

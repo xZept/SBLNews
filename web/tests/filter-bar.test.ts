@@ -44,8 +44,14 @@ function renderFilterBar(overrides?: Partial<React.ComponentProps<typeof FilterB
     React.createElement(FilterBar, {
       tab: "daily",
       onTabChange: () => {},
-      studyDesign: "all",
-      onStudyDesignChange: () => {},
+      hub: "all",
+      onHubChange: () => {},
+      guidelineSlug: "all",
+      onGuidelineSlugChange: () => {},
+      channelId: "all",
+      onChannelIdChange: () => {},
+      researchAnchoredOnly: false,
+      onResearchAnchoredOnlyChange: () => {},
       trainedOnly: false,
       onTrainedOnlyChange: () => {},
       totalCount: 12,
@@ -74,7 +80,7 @@ describe("FilterBar relocated Search & Ask AI split row", () => {
     expect(html).toContain('type="search"');
     expect(html).toContain('maxLength="300"');
     expect(html).toContain(
-      'placeholder="Search literature or ask a research question..."'
+      'placeholder="Search creator videos or ask a training question..."'
     );
     expect(html).toContain('type="submit"');
     expect(html).toContain("lucide-search");
@@ -85,50 +91,67 @@ describe("FilterBar relocated Search & Ask AI split row", () => {
     expect(html).toContain("ASK AI");
   });
 
-  it("places the search split row at the top before Daily/Weekly/Top + Trained Lifters Only + study design in full mode", () => {
+  it("places the search split row at the top before Daily/Weekly/Top + Research Anchored + Trained Focus + training hub in full mode", () => {
     const html = renderFilterBar();
     const splitRowIdx = html.indexOf("sm:grid-cols-4");
-    const trainedIdx = html.indexOf("Trained Lifters Only");
-    const studyDesignIdx = html.indexOf('aria-label="Filter by study design"');
+    const researchAnchoredIdx = html.indexOf("Research Anchored");
+    const trainedIdx = html.indexOf("Trained Focus");
+    const hubGroupIdx = html.indexOf('aria-label="Filter by training hub"');
 
     expect(splitRowIdx).toBeGreaterThan(-1);
-    expect(trainedIdx).toBeGreaterThan(splitRowIdx);
-    expect(studyDesignIdx).toBeGreaterThan(trainedIdx);
+    expect(researchAnchoredIdx).toBeGreaterThan(splitRowIdx);
+    expect(trainedIdx).toBeGreaterThan(researchAnchoredIdx);
+    expect(hubGroupIdx).toBeGreaterThan(trainedIdx);
 
-    const inlineRowSlice = html.slice(trainedIdx, studyDesignIdx);
+    const inlineRowSlice = html.slice(researchAnchoredIdx, hubGroupIdx);
     expect(inlineRowSlice).not.toContain("Ask AI");
   });
 
-  it("serializes standard search vs Ask AI return paths with studyDesign and trainedOnly", () => {
+  it("serializes standard search vs Ask AI return paths with hub, guidelineSlug, channelId, researchAnchoredOnly, and trainedOnly", () => {
     expect(
       buildStandardSearchPath({
         query: "  ",
-        studyDesign: "all",
+        hub: "all",
+        guidelineSlug: "all",
+        channelId: "all",
+        researchAnchoredOnly: false,
         trainedOnly: false,
       })
     ).toBe("/search");
 
     const standardUrl = buildStandardSearchPath({
       query: "  lengthened partials hypertrophy  ",
-      studyDesign: "rct",
+      hub: "Program Design & Volume",
+      guidelineSlug: "weekly-set-volume",
+      channelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
+      researchAnchoredOnly: true,
       trainedOnly: true,
     });
     expect(standardUrl).toContain("/search?");
     expect(standardUrl).not.toContain("ai=1");
     expect(standardUrl).toContain("q=lengthened+partials+hypertrophy");
-    expect(standardUrl).toContain("study_design=rct");
+    expect(standardUrl).toContain("hub=Program+Design+%26+Volume");
+    expect(standardUrl).toContain("guideline_slug=weekly-set-volume");
+    expect(standardUrl).toContain("channel_id=UC68TLK0mAEzUyHx5x5k-S1Q");
+    expect(standardUrl).toContain("research_anchored_only=true");
     expect(standardUrl).toContain("trained_only=true");
 
     const askAiUrl = buildAskAiReturnPath({
       query: "lengthened partials hypertrophy",
-      studyDesign: "rct",
+      hub: "Program Design & Volume",
+      guidelineSlug: "weekly-set-volume",
+      channelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
+      researchAnchoredOnly: true,
       trainedOnly: true,
     });
 
     expect(askAiUrl).toContain("/search?");
     expect(askAiUrl).toContain("ai=1");
     expect(askAiUrl).toContain("q=lengthened+partials+hypertrophy");
-    expect(askAiUrl).toContain("study_design=rct");
+    expect(askAiUrl).toContain("hub=Program+Design+%26+Volume");
+    expect(askAiUrl).toContain("guideline_slug=weekly-set-volume");
+    expect(askAiUrl).toContain("channel_id=UC68TLK0mAEzUyHx5x5k-S1Q");
+    expect(askAiUrl).toContain("research_anchored_only=true");
     expect(askAiUrl).toContain("trained_only=true");
   });
 
@@ -210,8 +233,9 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
 
     expect(html).not.toContain('aria-label="Feed filters"');
     expect(html).not.toContain("QUEST BOARD");
-    expect(html).not.toContain("Trained Lifters Only");
-    expect(html).not.toContain('aria-label="Filter by study design"');
+    expect(html).not.toContain("Research Anchored");
+    expect(html).not.toContain("Trained Focus");
+    expect(html).not.toContain('aria-label="Filter by training hub"');
   });
 
   it("renders only the filter deck without the search form in filters-only mode", () => {
@@ -219,12 +243,13 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
 
     expect(html).toContain('aria-label="Feed filters"');
     expect(html).toContain("QUEST BOARD");
-    expect(html).toContain("7 studies");
+    expect(html).toContain("7 videos");
     expect(html).toContain("Daily");
     expect(html).toContain("Weekly");
     expect(html).toContain("Top");
-    expect(html).toContain("Trained Lifters Only");
-    expect(html).toContain('aria-label="Filter by study design"');
+    expect(html).toContain("Research Anchored");
+    expect(html).toContain("Trained Focus");
+    expect(html).toContain('aria-label="Filter by training hub"');
 
     expect(html).not.toContain("<form");
     expect(html).not.toContain('id="feed-search-q"');
@@ -238,7 +263,10 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
         FeedFilterProvider,
         {
           initialTab: "weekly",
-          initialStudyDesign: "rct",
+          initialHub: "Program Design & Volume",
+          initialGuidelineSlug: "weekly-set-volume",
+          initialChannelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
+          initialResearchAnchoredOnly: true,
           initialTrainedOnly: true,
           initialTotalCount: 42,
         },
@@ -246,16 +274,22 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
       )
     );
 
-    expect(filtersHtml).toContain("42 studies");
-    expect(filtersHtml).toContain("✓ Trained Lifters Only");
-    expect(filtersHtml).toMatch(/aria-pressed="true"[^>]*>RCT</);
+    expect(filtersHtml).toContain("42 videos");
+    expect(filtersHtml).toContain("✓ Research Anchored");
+    expect(filtersHtml).toContain("✓ Trained Focus");
+    expect(filtersHtml).toMatch(
+      /aria-pressed="true"[^>]*>Program Design &amp; Volume</
+    );
 
     const searchHtml = renderToStaticMarkup(
       React.createElement(
         FeedFilterProvider,
         {
           initialTab: "weekly",
-          initialStudyDesign: "rct",
+          initialHub: "Program Design & Volume",
+          initialGuidelineSlug: "weekly-set-volume",
+          initialChannelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
+          initialResearchAnchoredOnly: true,
           initialTrainedOnly: true,
           initialTotalCount: 42,
         },
@@ -273,10 +307,12 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
       React.createElement(FilterBar, { mode: "filters-only" })
     );
 
-    expect(html).toContain("0 studies");
-    expect(html).toContain("Trained Lifters Only");
-    expect(html).not.toContain("✓ Trained Lifters Only");
-    expect(html).toMatch(/aria-pressed="true"[^>]*>All Designs</);
+    expect(html).toContain("0 videos");
+    expect(html).toContain("Research Anchored");
+    expect(html).not.toContain("✓ Research Anchored");
+    expect(html).toContain("Trained Focus");
+    expect(html).not.toContain("✓ Trained Focus");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>All Hubs</);
   });
 
   it("wires useFeedFilter fallback for buildStandardSearchPath and buildAskAiReturnPath", () => {
@@ -286,9 +322,15 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     );
 
     expect(src).toContain("useFeedFilter");
-    expect(src).toContain("activeStudyDesign");
+    expect(src).toContain("activeHub");
+    expect(src).toContain("activeGuidelineSlug");
+    expect(src).toContain("activeChannelId");
+    expect(src).toContain("activeResearchAnchoredOnly");
     expect(src).toContain("activeTrainedOnly");
-    expect(src).toContain("studyDesign: activeStudyDesign");
+    expect(src).toContain("hub: activeHub");
+    expect(src).toContain("guidelineSlug: activeGuidelineSlug");
+    expect(src).toContain("channelId: activeChannelId");
+    expect(src).toContain("researchAnchoredOnly: activeResearchAnchoredOnly");
     expect(src).toContain("trainedOnly: activeTrainedOnly");
   });
 });

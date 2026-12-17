@@ -8,7 +8,7 @@ import {
   type CursorPage,
   type DirectMessageItem,
   type ProfileFriendshipState,
-  type StudyDesignType,
+  type ProfileVideoCardSummary,
 } from "@/lib/queries/projections";
 import {
   getDirectMessageThread,
@@ -659,22 +659,8 @@ interface RawInsertedDirectMessage {
   read_at: string | null;
   created_at: string;
   study:
-    | {
-        id: string;
-        title: string;
-        journal: string;
-        publication_year: number;
-        study_design: StudyDesignType;
-        quality_score: number;
-      }
-    | {
-        id: string;
-        title: string;
-        journal: string;
-        publication_year: number;
-        study_design: StudyDesignType;
-        quality_score: number;
-      }[]
+    | ProfileVideoCardSummary
+    | ProfileVideoCardSummary[]
     | null;
 }
 

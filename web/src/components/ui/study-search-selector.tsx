@@ -28,10 +28,10 @@ export function StudySearchSelector({
   options,
   value,
   onChange,
-  placeholder = "Search studies by title, journal, or year...",
+  placeholder = "Search creator videos by title, creator, or year...",
   allowClear = false,
   disabled = false,
-  emptyMessage = "No matching studies found",
+  emptyMessage = "No matching creator videos found",
   ariaInvalid = false,
 }: StudySearchSelectorProps) {
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -344,7 +344,7 @@ export function StudySearchSelector({
                       {option.title}
                     </div>
                     <div className="mt-0.5 font-mono text-[11px] text-muted whitespace-normal break-words">
-                      {option.journal} · {option.publication_year}
+                      {option.creator_name} · {option.publication_year}
                     </div>
                   </div>
                   {isSelected ? (

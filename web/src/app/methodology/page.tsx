@@ -6,64 +6,26 @@ import { AURA_RULES } from "@/lib/aura";
 
 export const dynamic = "force-static";
 
-const SCORING_BASE_ROWS = [
+const PIPELINE_GUARDS = [
   {
-    design: "Meta-Analysis / Systematic Review",
-    base: "85",
-    notes: "Highest-tier quantitative or structured synthesis",
+    control: "YouTube Allowlist",
+    rule: "6 curated evidence-based channels via UULF long-form RSS feeds",
+    variant: "meta" as const,
   },
   {
-    design: "Randomized Controlled Trial (≥ 8 weeks)",
-    base: "75",
-    notes: "Longitudinal causal hypertrophy or strength trial",
+    control: "Shorts Exclusion",
+    rule: "Any /shorts/ URL is deterministically rejected at fetch time",
+    variant: "abstract" as const,
   },
   {
-    design: "Controlled Trial (≥ 8 weeks)",
-    base: "65",
-    notes: "Non-randomized longitudinal intervention",
-  },
-  {
-    design: "Short RCT / Controlled Trial (< 8 weeks)",
-    base: "55",
-    notes: "Brief intervention; requires modifier or review",
-  },
-  {
-    design: "Cohort / Observational",
-    base: "40",
-    notes: "Associational evidence; routed to moderation",
-  },
-  {
-    design: "Acute Crossover / Narrative Review",
-    base: "35",
-    notes: "Single-session or non-systematic commentary",
-  },
-  {
-    design: "Animal / In-Vitro",
-    base: "10",
-    notes: "Hard gate: auto-rejected from human training feed",
-  },
-];
-
-const SCORING_MODIFIERS = [
-  {
-    condition: "Resistance-trained human population",
-    delta: "+15",
-    variant: "trained" as const,
-  },
-  {
-    condition: "Sample size n ≥ 30 participants",
-    delta: "+5",
-    variant: "default" as const,
-  },
-  {
-    condition: "Full-Text PMC Open Access inspection",
-    delta: "+5",
+    control: "Caption Mode",
+    rule: "Supadata pinned to mode=native (AI generation modes forbidden)",
     variant: "fulltext" as const,
   },
   {
-    condition: "Acute single-session EMG-only outcome",
-    delta: "-45",
-    variant: "abstract" as const,
+    control: "Monthly Credit Cap",
+    rule: "Atomic PostgreSQL ledger enforces < 100 credits/month (default 95)",
+    variant: "trained" as const,
   },
 ];
 
@@ -79,9 +41,10 @@ export default function MethodologyPage() {
           <Badge variant="accent">STATIC SPEC</Badge>
         </div>
         <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
-          SBL News separates factual metadata extraction from deterministic
-          evidence scoring and human-governed training guidelines. Every score,
-          badge, and guideline update follows explicit, auditable rules.
+          SBL News separates curated creator video ingestion, ephemeral native
+          caption extraction, deterministic hybrid retrieval, and human-governed
+          training guidelines. Every ingested video, search citation, and
+          guideline update follows explicit, auditable rules.
         </p>
       </header>
 
@@ -94,89 +57,50 @@ export default function MethodologyPage() {
               icon="book"
             />
             <h2 className="font-pixel text-base sm:text-lg font-bold uppercase tracking-wide text-ink">
-              PILLAR 01 · Primary Peer-Reviewed Literature Sources
+              PILLAR 01 · 6-Channel Curated YouTube Allowlist (UULF Long-Form RSS)
             </h2>
           </div>
           <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
-            The daily ingestion pipeline queries primary academic repositories
-            only: <strong className="text-ink">PubMed E-utilities</strong> (with
-            PMC Open Access full-text XML when available),{" "}
-            <strong className="text-ink">OpenAlex</strong>, and targeted
-            exercise-science journal RSS feeds. Records are deduplicated using
-            canonical identifiers (<code>doi</code>, <code>pubmed_id</code>,{" "}
-            <code>openalex_id</code>).
+            The daily ingestion pipeline polls a curated{" "}
+            <strong className="text-ink">6-channel YouTube allowlist</strong>{" "}
+            using YouTube&apos;s native long-form Atom RSS feeds (
+            <code>playlist_id=UULF&#123;channel_id[2:]&#125;</code>). Any{" "}
+            <code>/shorts/</code> entry is deterministically excluded, and
+            videos are deduplicated using canonical{" "}
+            <code>youtube_video_id</code> identifiers.
           </p>
-          <p className="max-w-[70ch] text-sm leading-relaxed text-muted">
-            Secondary creator videos, podcasts, and social media threads are
-            never ingested as standalone feed items. They may only be attached
-            by moderators as secondary commentary inside an existing primary
-            study&apos;s discussion page.
-          </p>
-        </section>
-
-        <section className="space-y-4 border-b border-divider pb-8">
-          <div className="flex items-center gap-3">
-            <PixelEmblemTile
-              size="methodology"
-              bgClassName="bg-badge-rct"
-              icon="flask"
-            />
-            <h2 className="font-pixel text-base sm:text-lg font-bold uppercase tracking-wide text-ink">
-              PILLAR 02 · 100% Deterministic Evidence Scoring Rubric
-            </h2>
-          </div>
-          <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
-            Gemini 3.5 Flash Lite is restricted to structured factual metadata
-            extraction (study design, population, sample size, duration,
-            outcomes, and limitations) and never assigns quality scores. Scores
-            (0–100) are computed deterministically in Python:
-          </p>
-
-          <div className="overflow-x-auto border border-divider">
-            <table className="w-full border-collapse text-left font-mono text-xs sm:text-sm">
-              <thead>
-                <tr className="border-b border-divider bg-surface/60 uppercase text-ink">
-                  <th className="px-3 py-2.5">Study Design Tier</th>
-                  <th className="px-3 py-2.5">Base Score</th>
-                  <th className="px-3 py-2.5">Rule</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-divider">
-                {SCORING_BASE_ROWS.map((row) => (
-                  <tr key={row.design} className="bg-surface/30">
-                    <td className="px-3 py-2.5 font-semibold text-ink">
-                      {row.design}
-                    </td>
-                    <td className="px-3 py-2.5 font-bold text-ink">
-                      {row.base}
-                    </td>
-                    <td className="px-3 py-2.5 text-body">{row.notes}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
           <div className="grid gap-2.5 sm:grid-cols-2">
-            {SCORING_MODIFIERS.map((mod) => (
+            {PIPELINE_GUARDS.map((guard) => (
               <div
-                key={mod.condition}
-                className="flex items-center justify-between gap-3 border border-divider bg-surface/30 px-3 py-2"
+                key={guard.control}
+                className="flex flex-col justify-between gap-2 border border-divider bg-surface/30 px-3 py-2.5"
               >
-                <span className="font-mono text-xs font-medium text-body">
-                  {mod.condition}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold uppercase text-ink">
+                    {guard.control}
+                  </span>
+                  <Badge variant={guard.variant}>ENFORCED</Badge>
+                </div>
+                <span className="font-mono text-xs text-body">
+                  {guard.rule}
                 </span>
-                <Badge variant={mod.variant}>{mod.delta}</Badge>
               </div>
             ))}
           </div>
-
-          <p className="max-w-[70ch] font-mono text-xs text-muted">
-            Publication Gates: Score ≥ 60 auto-publishes to{" "}
+          <p className="max-w-[70ch] text-sm leading-relaxed text-muted">
+            Administrators may also submit individual long-form YouTube URLs via{" "}
+            <Link
+              href="/admin/review"
+              className="font-semibold text-ink underline"
+            >
+              /admin/review
+            </Link>{" "}
+            or the pipeline CLI; manual submissions default to{" "}
+            <code>pending</code> moderation before appearing on{" "}
             <Link href="/" className="font-semibold text-ink underline">
               /
             </Link>
-            ; 35–59 enters pending moderation; &lt; 35 is rejected.
+            .
           </p>
         </section>
 
@@ -188,31 +112,67 @@ export default function MethodologyPage() {
               icon="document"
             />
             <h2 className="font-pixel text-base sm:text-lg font-bold uppercase tracking-wide text-ink">
-              PILLAR 03 · Full-Text vs. Abstract-Only Inspection Badges
+              PILLAR 02 · Native-Only Captions &amp; Zero Persisted Transcripts
             </h2>
           </div>
           <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
-            Every study displays an explicit inspection-depth badge so readers
-            know how much of the paper was available during extraction:
+            Captions are fetched via Supadata strictly pinned to{" "}
+            <code>mode=native</code> (AI-generated fallback modes are
+            forbidden). An atomic PostgreSQL credit ledger enforces a strict{" "}
+            <strong className="text-ink">&lt; 100 credits/month</strong> ceiling
+            (default <code>95</code>). Videos lacking native captions are
+            skipped without fallback, and remaining items defer cleanly once the
+            monthly cap is reached.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="border border-divider bg-surface/30 p-4">
-              <Badge variant="fulltext">Full-Text</Badge>
+              <Badge variant="fulltext">mode=native</Badge>
               <p className="mt-2.5 text-sm leading-relaxed text-body">
-                Methods, sample characteristics, and results were inspected
-                transiently via PMC Open Access XML. Copyrighted full text is
-                never stored in the database.
+                Only creator-uploaded or native YouTube captions are inspected.
+                Gemini 3.5 Flash Lite extracts non-verbatim takeaways, practical
+                claims, scope caveats, and cited DOIs/PubMed IDs.
               </p>
             </div>
             <div className="border border-divider bg-surface/30 p-4">
-              <Badge variant="abstract">Abstract-Only</Badge>
+              <Badge variant="abstract">Zero Raw Transcripts</Badge>
               <p className="mt-2.5 text-sm leading-relaxed text-body">
-                Paywalled or abstract-only record. Metadata reflects only the
-                publicly indexed abstract; unreported fields remain{" "}
-                <code>null</code> rather than guessed.
+                Raw transcript text is processed strictly in-memory and discarded
+                immediately after extraction. It is never logged, written to
+                disk, persisted in Supabase, or exposed on public routes.
               </p>
             </div>
           </div>
+        </section>
+
+        <section className="space-y-4 border-b border-divider pb-8">
+          <div className="flex items-center gap-3">
+            <PixelEmblemTile
+              size="methodology"
+              bgClassName="bg-badge-rct"
+              icon="flask"
+            />
+            <h2 className="font-pixel text-base sm:text-lg font-bold uppercase tracking-wide text-ink">
+              PILLAR 03 · Deterministic Hybrid Retrieval &amp; Grounded Synthesis
+            </h2>
+          </div>
+          <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
+            Search on{" "}
+            <Link href="/search" className="font-semibold text-ink underline">
+              /search
+            </Link>{" "}
+            combines deterministic PostgreSQL full-text search (
+            <code>websearch_to_tsquery</code>) with <code>pgvector</code>{" "}
+            semantic similarity (<code>gemini-embedding-001</code>, 768
+            dimensions) via{" "}
+            <strong className="text-ink">Reciprocal Rank Fusion (RRF)</strong>—
+            without opaque LLM query rewriting.
+          </p>
+          <p className="max-w-[70ch] text-sm leading-relaxed text-muted">
+            Synthesized answers are grounded strictly in retrieved{" "}
+            <code>creator_videos</code> takeaways, extracted claims, and
+            published <code>guidelines</code> baselines, with clickable inline
+            citations back to each creator video and training variable.
+          </p>
         </section>
 
         <section className="space-y-4 border-b border-divider pb-8">
@@ -223,21 +183,21 @@ export default function MethodologyPage() {
               icon="shield"
             />
             <h2 className="font-pixel text-base sm:text-lg font-bold uppercase tracking-wide text-ink">
-              PILLAR 04 · Human-in-the-Loop (HITL) Guideline Governance
+              PILLAR 04 · Human-in-the-Loop (HITL) 19-Variable Governance
             </h2>
           </div>
           <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
-            The{" "}
+            The 19-variable{" "}
             <Link
               href="/guidelines"
               className="font-semibold text-ink underline"
             >
               Living Evidence Matrix
             </Link>{" "}
-            is never mutated automatically by the AI pipeline. Whenever a newly
-            ingested human meta-analysis or systematic review touches an active
-            training variable, the pipeline creates a{" "}
-            <strong className="text-ink">Consensus Drift</strong> alert in{" "}
+            is never mutated automatically by the AI pipeline. Whenever an
+            ingested creator video proposes an update or surfaces a conflict
+            against an active training variable, the pipeline queues a{" "}
+            <strong className="text-ink">Consensus Drift</strong> diff in{" "}
             <Link
               href="/admin/review"
               className="font-semibold text-ink underline"
@@ -247,9 +207,10 @@ export default function MethodologyPage() {
             .
           </p>
           <p className="max-w-[70ch] text-sm leading-relaxed text-muted">
-            An administrator must review the paper, verify effect sizes and
-            population applicability, and either approve an updated consensus
-            summary with a timestamped changelog note or dismiss the alert.
+            An administrator must inspect the source creator video, verify any
+            linked research anchors (DOIs/PubMed IDs), and either approve the
+            updated practical prescription and consensus summary with a
+            timestamped changelog note or dismiss the diff.
           </p>
         </section>
 
@@ -310,7 +271,7 @@ export default function MethodologyPage() {
 
           <p className="max-w-[70ch] font-mono text-xs text-muted">
             Reversibility: Deleting a comment, removing a Helpful endorsement,
-            or un-upvoting a study immediately recomputes Aura and removes the
+            or un-upvoting a video immediately recomputes Aura and removes the
             associated points.
           </p>
         </section>

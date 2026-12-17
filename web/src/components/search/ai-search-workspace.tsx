@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RotateCcw, Search, Sparkles } from "@/components/ui/pixel-icons";
+import type { GuidelineFilterOption } from "@/components/feed/feed-filter-context";
 import { useAccountProfile } from "@/components/layout/account-profile-provider";
 import { AiSynthesisPanel } from "@/components/search/ai-synthesis-panel";
 import {
@@ -18,23 +19,27 @@ import type {
   AiCitationStudy,
   AiQuotaStatus,
   AiTierName,
+  CuratedChannel,
 } from "@/lib/queries/projections";
-import { formatStudyDesign } from "@/lib/queries/study-badges";
 import { cn } from "@/lib/utils";
 import {
   AI_QUERY_MAX_LENGTH,
   AI_QUERY_MIN_LENGTH,
 } from "@/lib/validations/ai-search";
-import { StudyDesignEnum } from "@/lib/validations/search";
+import { GuidelineHubEnum } from "@/lib/validations/search";
 
 interface AiSearchWorkspaceProps {
   initialQuery: string;
-  initialStudyDesign?: string;
-  initialMinDurationWeeks?: number;
+  initialHub?: string;
+  initialGuidelineSlug?: string;
+  initialChannelId?: string;
+  initialResearchAnchoredOnly?: boolean;
   initialTrainedOnly?: boolean;
   initialAiActive: boolean;
   initialQuota?: AiQuotaStatus | null;
   hasActiveFilters: boolean;
+  channels?: CuratedChannel[];
+  guidelines?: GuidelineFilterOption[];
 }
 
 interface SynthesisState {
@@ -98,20 +103,26 @@ function parseSseChunk(
 
 export function AiSearchWorkspace({
   initialQuery,
-  initialStudyDesign = "",
-  initialMinDurationWeeks,
+  initialHub = "",
+  initialGuidelineSlug = "",
+  initialChannelId = "",
+  initialResearchAnchoredOnly = false,
   initialTrainedOnly = false,
   initialAiActive,
   initialQuota = null,
   hasActiveFilters,
+  channels = [],
+  guidelines = [],
 }: AiSearchWorkspaceProps) {
   const router = useRouter();
   const { profile, loading: authLoading } = useAccountProfile();
 
   const [query, setQuery] = React.useState(initialQuery);
-  const [studyDesign, setStudyDesign] = React.useState(initialStudyDesign);
-  const [minDurationWeeks, setMinDurationWeeks] = React.useState(
-    initialMinDurationWeeks !== undefined ? String(initialMinDurationWeeks) : ""
+  const [hub, setHub] = React.useState(initialHub);
+  const [guidelineSlug, setGuidelineSlug] = React.useState(initialGuidelineSlug);
+  const [channelId, setChannelId] = React.useState(initialChannelId);
+  const [researchAnchoredOnly, setResearchAnchoredOnly] = React.useState(
+    initialResearchAnchoredOnly
   );
   const [trainedOnly, setTrainedOnly] = React.useState(initialTrainedOnly);
   const [synthesisPanelOpen, setSynthesisPanelOpen] =
@@ -129,6 +140,11 @@ export function AiSearchWorkspace({
   const queryInputRef = React.useRef<HTMLInputElement | null>(null);
   const autoTriggeredRef = React.useRef(false);
   const abortControllerRef = React.useRef<AbortController | null>(null);
+
+  const visibleGuidelines = React.useMemo(() => {
+    if (!hub) return guidelines;
+    return guidelines.filter((g) => g.hub === hub);
+  }, [guidelines, hub]);
 
   React.useEffect(() => {
     if (authLoading || !profile || quota !== null) {
@@ -162,7 +178,7 @@ export function AiSearchWorkspace({
         setSynthesis({
           ...INITIAL_SYNTHESIS_STATE,
           submittedQuery: trimmed,
-          errorMessage: `Please enter at least ${AI_QUERY_MIN_LENGTH} characters to synthesize literature with Ask AI.`,
+          errorMessage: `Please enter at least ${AI_QUERY_MIN_LENGTH} characters to synthesize creator videos with Ask AI.`,
         });
         return;
       }
@@ -185,11 +201,11 @@ export function AiSearchWorkspace({
           signal: controller.signal,
           body: JSON.stringify({
             q: trimmed,
-            study_design: studyDesign || undefined,
-            min_duration_weeks: minDurationWeeks
-              ? Number.parseInt(minDurationWeeks, 10)
-              : undefined,
-            trained_only: trainedOnly ? true : undefined,
+            hub: hub || undefined,
+            guidelineSlug: guidelineSlug || undefined,
+            channelId: channelId || undefined,
+            researchAnchoredOnly: researchAnchoredOnly ? true : undefined,
+            trainedOnly: trainedOnly ? true : undefined,
           }),
         });
 
@@ -221,7 +237,7 @@ export function AiSearchWorkspace({
               tierUsed: null,
               emptyMessage:
                 payload.message ??
-                "No matching peer-reviewed studies were found for this question.",
+                "No matching creator videos were found for this question.",
               errorMessage: null,
               canRetry: false,
             });
@@ -258,8 +274,9 @@ export function AiSearchWorkspace({
             submittedQuery: trimmed,
             errorMessage:
               payload.message ??
-              "Unable to synthesize literature right now. Please try again.",
-            canRetry: response.status === 503 || payload.error === "ALL_TIERS_FAILED",
+              "Unable to synthesize creator videos right now. Please try again.",
+            canRetry:
+              response.status === 503 || payload.error === "ALL_TIERS_FAILED",
           });
           return;
         }
@@ -352,12 +369,12 @@ export function AiSearchWorkspace({
           ...prev,
           isStreaming: false,
           errorMessage:
-            "AI synthesis failed to connect. Standard study results remain available below.",
+            "AI synthesis failed to connect. Standard search results remain available below.",
           canRetry: true,
         }));
       }
     },
-    [minDurationWeeks, studyDesign, trainedOnly]
+    [channelId, guidelineSlug, hub, researchAnchoredOnly, trainedOnly]
   );
 
   React.useEffect(() => {
@@ -390,8 +407,10 @@ export function AiSearchWorkspace({
     router.push(
       buildStandardSearchPath({
         query,
-        studyDesign,
-        minDurationWeeks,
+        hub,
+        guidelineSlug,
+        channelId,
+        researchAnchoredOnly,
         trainedOnly,
       })
     );
@@ -422,8 +441,10 @@ export function AiSearchWorkspace({
     autoTriggeredRef.current = true;
     const nextUrl = buildAskAiReturnPath({
       query: trimmed,
-      studyDesign,
-      minDurationWeeks,
+      hub,
+      guidelineSlug,
+      channelId,
+      researchAnchoredOnly,
       trainedOnly,
     });
     router.push(nextUrl, { scroll: false });
@@ -455,7 +476,7 @@ export function AiSearchWorkspace({
           <div className="flex flex-col gap-3 sm:flex-row">
             <div className="relative flex-1">
               <label htmlFor="search-q" className="sr-only">
-                Search literature
+                Search creator videos
               </label>
               <Input
                 ref={queryInputRef}
@@ -474,7 +495,7 @@ export function AiSearchWorkspace({
                 aria-describedby={
                   validationError ? "search-validation-error" : undefined
                 }
-                placeholder='Search keywords or ask a research question (e.g., "Do lengthened partials build more muscle than full ROM?")'
+                placeholder='Search creator videos or ask a training question (e.g., "How many sets per session maximize hypertrophy?")'
               />
             </div>
 
@@ -540,22 +561,35 @@ export function AiSearchWorkspace({
           <div className="grid gap-3 border-t border-border/15 pt-3 sm:grid-cols-3">
             <div className="space-y-1">
               <label
-                htmlFor="filter-study-design"
+                htmlFor="filter-hub"
                 className="block font-mono text-xs font-semibold uppercase tracking-wide text-muted"
               >
-                Study Design
+                Training Hub
               </label>
               <select
-                id="filter-study-design"
-                name="study_design"
-                value={studyDesign}
-                onChange={(e) => setStudyDesign(e.target.value)}
+                id="filter-hub"
+                name="hub"
+                value={hub}
+                onChange={(e) => {
+                  const nextHub = e.target.value;
+                  setHub(nextHub);
+                  if (
+                    nextHub &&
+                    guidelineSlug &&
+                    guidelines.length > 0 &&
+                    !guidelines.some(
+                      (g) => g.slug === guidelineSlug && g.hub === nextHub
+                    )
+                  ) {
+                    setGuidelineSlug("");
+                  }
+                }}
                 className="flex h-10 w-full rounded-md border-2 border-border bg-surface px-3 py-2 font-sans text-sm text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
               >
-                <option value="">All Designs</option>
-                {StudyDesignEnum.options.map((design) => (
-                  <option key={design} value={design}>
-                    {formatStudyDesign(design)}
+                <option value="">All Hubs</option>
+                {GuidelineHubEnum.options.map((hubOption) => (
+                  <option key={hubOption} value={hubOption}>
+                    {hubOption}
                   </option>
                 ))}
               </select>
@@ -563,40 +597,83 @@ export function AiSearchWorkspace({
 
             <div className="space-y-1">
               <label
-                htmlFor="filter-min-duration"
+                htmlFor="filter-guideline"
                 className="block font-mono text-xs font-semibold uppercase tracking-wide text-muted"
               >
-                Min Duration (Weeks)
+                Variable
               </label>
-              <Input
-                id="filter-min-duration"
-                name="min_duration_weeks"
-                type="number"
-                min={0}
-                max={520}
-                value={minDurationWeeks}
-                onChange={(e) => setMinDurationWeeks(e.target.value)}
-                placeholder="e.g., 8"
-              />
+              <select
+                id="filter-guideline"
+                name="guideline_slug"
+                value={guidelineSlug}
+                onChange={(e) => setGuidelineSlug(e.target.value)}
+                className="flex h-10 w-full rounded-md border-2 border-border bg-surface px-3 py-2 font-sans text-sm text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
+              >
+                <option value="">All 19 Variables</option>
+                {visibleGuidelines.map((g) => (
+                  <option key={g.slug} value={g.slug}>
+                    {g.variable_name}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <div className="flex items-end pb-1">
+            <div className="space-y-1">
               <label
-                htmlFor="filter-trained-only"
-                className="flex cursor-pointer items-center gap-2.5 rounded-md border-2 border-border bg-canvas px-3 py-2 font-mono text-xs font-semibold text-ink shadow-control"
+                htmlFor="filter-channel"
+                className="block font-mono text-xs font-semibold uppercase tracking-wide text-muted"
               >
-                <input
-                  id="filter-trained-only"
-                  name="trained_only"
-                  type="checkbox"
-                  value="true"
-                  checked={trainedOnly}
-                  onChange={(e) => setTrainedOnly(e.target.checked)}
-                  className="h-4 w-4 accent-ink"
-                />
-                <span>Trained lifters only</span>
+                Channel
               </label>
+              <select
+                id="filter-channel"
+                name="channel_id"
+                value={channelId}
+                onChange={(e) => setChannelId(e.target.value)}
+                className="flex h-10 w-full rounded-md border-2 border-border bg-surface px-3 py-2 font-sans text-sm text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
+              >
+                <option value="">All Channels</option>
+                {channels.map((channel) => (
+                  <option key={channel.channel_id} value={channel.channel_id}>
+                    {channel.display_name}
+                  </option>
+                ))}
+              </select>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label
+              htmlFor="filter-research-anchored"
+              className="flex cursor-pointer items-center gap-2.5 rounded-md border-2 border-border bg-canvas px-3 py-2 font-mono text-xs font-semibold text-ink shadow-control"
+            >
+              <input
+                id="filter-research-anchored"
+                name="research_anchored_only"
+                type="checkbox"
+                value="true"
+                checked={researchAnchoredOnly}
+                onChange={(e) => setResearchAnchoredOnly(e.target.checked)}
+                className="h-4 w-4 accent-ink"
+              />
+              <span>Research Anchored</span>
+            </label>
+
+            <label
+              htmlFor="filter-trained-only"
+              className="flex cursor-pointer items-center gap-2.5 rounded-md border-2 border-border bg-canvas px-3 py-2 font-mono text-xs font-semibold text-ink shadow-control"
+            >
+              <input
+                id="filter-trained-only"
+                name="trained_only"
+                type="checkbox"
+                value="true"
+                checked={trainedOnly}
+                onChange={(e) => setTrainedOnly(e.target.checked)}
+                className="h-4 w-4 accent-ink"
+              />
+              <span>Trained Focus</span>
+            </label>
           </div>
         </form>
       </Card>
@@ -604,8 +681,10 @@ export function AiSearchWorkspace({
       {oauthPromptOpen && !authLoading && !profile && (
         <AskAiOAuthPrompt
           query={query}
-          studyDesign={studyDesign}
-          minDurationWeeks={minDurationWeeks}
+          hub={hub}
+          guidelineSlug={guidelineSlug}
+          channelId={channelId}
+          researchAnchoredOnly={researchAnchoredOnly}
           trainedOnly={trainedOnly}
           onDismiss={() => setOauthPromptOpen(false)}
         />

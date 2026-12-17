@@ -16,23 +16,23 @@ const HUB_DEFINITIONS: Array<{
   icon: PixelEmblemIcon;
 }> = [
   {
-    hub: "Hypertrophy",
+    hub: "Program Design & Volume",
     tagline:
-      "Dose-response set volume and proximity-to-failure thresholds for skeletal muscle growth.",
+      "Training frequency, split architecture, weekly set volume, and muscle prioritisation.",
     bgClassName: "bg-badge-meta",
     icon: "barbell",
   },
   {
-    hub: "Maximal Strength",
+    hub: "Execution, Selection & Intensity",
     tagline:
-      "Weekly lift frequency and inter-set recovery strategies supporting neural and 1RM adaptations.",
+      "Exercise selection, hypertrophy rep ranges, RIR proximity to failure, and session fatigue.",
     bgClassName: "bg-badge-rct",
     icon: "lightning",
   },
   {
-    hub: "Recovery & Nutrition",
+    hub: "Recovery, Nutrition & Progress",
     tagline:
-      "Daily protein targets and nutritional recovery baselines for resistance-trained lifters.",
+      "Systemic fatigue management, injury recovery, expected progress rates, sleep, and nutrition.",
     bgClassName: "bg-badge-fulltext",
     icon: "recovery",
   },

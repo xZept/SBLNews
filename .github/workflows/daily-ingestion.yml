@@ -1,4 +1,4 @@
-name: Daily Literature Ingestion
+name: Daily Creator Video Ingestion
 
 on:
   schedule:
@@ -6,21 +6,22 @@ on:
   workflow_dispatch:
     inputs:
       lookback_days:
-        description: "Number of days to look back for new studies"
+        description: "Number of days to look back for new creator videos"
         required: false
-        default: "3"
-      max_papers:
-        description: "Maximum number of papers to process per run"
+        default: "7"
+      max_videos:
+        description: "Maximum number of new videos to process per run"
         required: false
-        default: "25"
-      start_date:
-        description: "Optional start date (YYYY-MM-DD) for historical backfill"
+        default: "20"
+      monthly_credit_cap:
+        description: "Monthly Supadata native caption credit cap (< 100)"
         required: false
-        default: ""
-      end_date:
-        description: "Optional end date (YYYY-MM-DD) for historical backfill"
+        default: "95"
+      dry_run:
+        description: "Poll UULF RSS feeds without calling Supadata, Gemini, or Supabase writes"
         required: false
-        default: ""
+        type: boolean
+        default: false
 
 jobs:
   ingest:
@@ -48,15 +49,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          PUBMED_EMAIL: ${{ secrets.PUBMED_EMAIL }}
-          NCBI_API_KEY: ${{ secrets.NCBI_API_KEY }}
-          OPENALEX_MAILTO: ${{ secrets.OPENALEX_MAILTO }}
+          SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}
+          SUPADATA_MONTHLY_CREDIT_CAP: ${{ secrets.SUPADATA_MONTHLY_CREDIT_CAP || '95' }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          ARGS="--lookback-days ${{ github.event.inputs.lookback_days || '3' }} --max-papers ${{ github.event.inputs.max_papers || '25' }}"
-          if [ -n "${{ github.event.inputs.start_date }}" ]; then
-            ARGS="$ARGS --start-date ${{ github.event.inputs.start_date }}"
-          fi
-          if [ -n "${{ github.event.inputs.end_date }}" ]; then
-            ARGS="$ARGS --end-date ${{ github.event.inputs.end_date }}"
+          ARGS="--lookback-days ${{ github.event.inputs.lookback_days || '7' }} --max-videos ${{ github.event.inputs.max_videos || '20' }} --monthly-credit-cap ${{ github.event.inputs.monthly_credit_cap || '95' }}"
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
           fi
           python -m src.cli ingest $ARGS

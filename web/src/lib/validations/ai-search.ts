@@ -1,7 +1,9 @@
 import { z } from "zod";
 import {
+  GuidelineHubEnum,
   SEARCH_QUERY_MAX_LENGTH,
-  StudyDesignEnum,
+  optionalBooleanFilter,
+  optionalTrimmedString,
 } from "@/lib/validations/search";
 
 export const AI_QUERY_MIN_LENGTH = 3;
@@ -19,23 +21,17 @@ export const AiSearchRequestSchema = z.object({
       AI_QUERY_MAX_LENGTH,
       `Question must be ${AI_QUERY_MAX_LENGTH} characters or fewer.`
     ),
-  study_design: z.preprocess(
-    (val) => (val === "" || val === null || val === undefined ? undefined : val),
-    StudyDesignEnum.optional()
+  hub: z.preprocess(
+    (val) =>
+      val === "" || val === null || val === undefined || val === "all"
+        ? undefined
+        : val,
+    GuidelineHubEnum.optional()
   ),
-  min_duration_weeks: z.preprocess(
-    (val) => (val === "" || val === null || val === undefined ? undefined : val),
-    z.coerce.number().int().min(0).max(520).optional()
-  ),
-  trained_only: z.preprocess(
-    (val) => {
-      if (val === "" || val === null || val === undefined) return undefined;
-      if (val === true || val === "true" || val === "on" || val === "1") return true;
-      if (val === false || val === "false" || val === "0") return false;
-      return val;
-    },
-    z.boolean().optional()
-  ),
+  guidelineSlug: optionalTrimmedString(120),
+  channelId: optionalTrimmedString(120),
+  researchAnchoredOnly: optionalBooleanFilter,
+  trainedOnly: optionalBooleanFilter,
 });
 
 export type AiSearchRequestInput = z.infer<typeof AiSearchRequestSchema>;

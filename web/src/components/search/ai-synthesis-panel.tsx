@@ -23,8 +23,9 @@ import type {
   AiTierName,
 } from "@/lib/queries/projections";
 import {
-  formatStudyDesign,
-  getStudyDesignBadgeVariant,
+  formatGuidelineHub,
+  formatGuidelineSlug,
+  getHubBadgeVariant,
 } from "@/lib/queries/study-badges";
 
 interface AiSynthesisPanelProps {
@@ -190,7 +191,7 @@ export function AiSynthesisPanel({
 
   return (
     <section
-      aria-label="AI Literature Synthesis"
+      aria-label="AI Creator Video Synthesis"
       aria-live="polite"
       className="rpg-dialog-frame rounded-sm border-2 border-hud-border bg-surface p-4 sm:p-5"
     >
@@ -216,7 +217,7 @@ export function AiSynthesisPanel({
           {isStreaming && (
             <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-accent-ink">
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              Synthesizing top studies...
+              Synthesizing top creator videos...
             </span>
           )}
         </div>
@@ -262,7 +263,7 @@ export function AiSynthesisPanel({
             renderStructuredSynthesis(answerMarkdown, studyByLabel)
           ) : isStreaming ? (
             <p className="font-mono text-xs text-muted">
-              Retrieving top peer-reviewed studies and generating grounded synthesis...
+              Retrieving top creator videos and generating grounded synthesis...
             </p>
           ) : null}
         </div>
@@ -273,8 +274,8 @@ export function AiSynthesisPanel({
           <div className="mb-3 flex items-center gap-2">
             <BookOpen className="h-4 w-4 text-ink" aria-hidden="true" />
             <h3 className="font-display text-sm font-bold uppercase tracking-wide text-ink">
-              Cited Primary Literature ({citations.length}{" "}
-              {citations.length === 1 ? "Study" : "Studies"})
+              Cited Creator Videos ({citations.length}{" "}
+              {citations.length === 1 ? "Video" : "Videos"})
             </h3>
           </div>
 
@@ -290,27 +291,20 @@ export function AiSynthesisPanel({
                       <span className="inline-flex items-center rounded-sm border-[1.5px] border-accent-ink bg-badge-rct px-1.5 py-0.5 font-mono text-xs font-bold text-accent-ink">
                         [{study.citation_label}]
                       </span>
-                      <Badge variant={getStudyDesignBadgeVariant(study.study_design)}>
-                        {formatStudyDesign(study.study_design)}
+                      <Badge variant={getHubBadgeVariant(study.primary_hub)}>
+                        {formatGuidelineHub(study.primary_hub)}
                       </Badge>
-                      <Badge
-                        variant={
-                          study.inspection_depth === "Full-Text"
-                            ? "fulltext"
-                            : "abstract"
-                        }
-                      >
-                        {study.inspection_depth}
-                      </Badge>
+                      {study.research_anchors.length > 0 && (
+                        <Badge variant="fulltext">Research Anchored</Badge>
+                      )}
                       {study.is_trained_population && (
-                        <Badge variant="trained">Trained Population</Badge>
+                        <Badge variant="trained">Trained Focus</Badge>
                       )}
-                      {study.sample_size_n !== null && (
-                        <Badge variant="muted">n={study.sample_size_n}</Badge>
-                      )}
-                      {study.duration_weeks !== null && (
-                        <Badge variant="muted">{study.duration_weeks}w</Badge>
-                      )}
+                      {study.matched_guideline_slugs.slice(0, 3).map((slug) => (
+                        <Badge key={slug} variant="default">
+                          {formatGuidelineSlug(slug)}
+                        </Badge>
+                      ))}
                     </div>
 
                     <h4 className="font-display text-sm font-bold leading-snug text-ink">
@@ -323,8 +317,7 @@ export function AiSynthesisPanel({
                     </h4>
 
                     <p className="font-mono text-xs text-muted">
-                      {study.journal} ({study.publication_year}) • Score{" "}
-                      {study.quality_score}/100
+                      {study.creator_name} ({study.publication_year})
                     </p>
                   </div>
 
@@ -334,10 +327,32 @@ export function AiSynthesisPanel({
                     rel="noopener noreferrer"
                     className="inline-flex shrink-0 items-center gap-1 rounded-sm border-[1.5px] border-border bg-surface px-2 py-1 font-mono text-xs font-semibold text-ink hover:bg-accent hover:text-accent-ink"
                   >
-                    <span>PubMed / DOI</span>
+                    <span>YouTube</span>
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </div>
+
+                {study.research_anchors.length > 0 && (
+                  <div className="mt-2 rounded-sm border border-border/30 bg-surface px-2.5 py-1.5">
+                    <p className="font-mono text-[11px] font-bold uppercase tracking-wide text-muted">
+                      Research Anchors
+                    </p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-ink">
+                      {study.research_anchors.map((anchor, idx) => (
+                        <li key={idx}>
+                          <a
+                            href={anchor.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="underline hover:text-accent"
+                          >
+                            {anchor.label}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {study.limitations.length > 0 && (
                   <div className="mt-2 rounded-sm border border-border/30 bg-surface px-2.5 py-1.5">
@@ -361,7 +376,7 @@ export function AiSynthesisPanel({
         <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t-2 border-divider pt-3 font-mono text-[11px] text-muted">
           <span>
             {citations.length > 0
-              ? `GROUNDED IN ${citations.length} PEER-REVIEWED ${citations.length === 1 ? "STUDY" : "STUDIES"}`
+              ? `GROUNDED IN ${citations.length} CREATOR ${citations.length === 1 ? "VIDEO" : "VIDEOS"}`
               : "SYNTHESIS STREAMING"}
           </span>
           <span>

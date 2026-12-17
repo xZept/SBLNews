@@ -1,7 +1,11 @@
-import { getFeedStudies } from "@/lib/queries/studies";
+import { fetchCuratedChannels, getFeedStudies } from "@/lib/queries/studies";
+import { getLivingGuidelines } from "@/lib/queries/guidelines";
 import { getTopAuraUsers } from "@/lib/queries/social";
 import { FeedClient } from "@/components/feed/feed-client";
-import { FeedFilterProvider } from "@/components/feed/feed-filter-context";
+import {
+  FeedFilterProvider,
+  type GuidelineFilterOption,
+} from "@/components/feed/feed-filter-context";
 import { FilterBar } from "@/components/feed/filter-bar";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { TopUsersRail } from "@/components/social/top-users-rail";
@@ -9,21 +13,33 @@ import { TopUsersRail } from "@/components/social/top-users-rail";
 export const revalidate = 3600;
 
 export default async function HomePage() {
-  const [studies, topUsers] = await Promise.all([
+  const [studies, channels, guidelines, topUsers] = await Promise.all([
     getFeedStudies(),
+    fetchCuratedChannels(),
+    getLivingGuidelines(),
     getTopAuraUsers(10),
   ]);
 
+  const guidelineOptions: GuidelineFilterOption[] = guidelines.map((g) => ({
+    slug: g.slug,
+    variable_name: g.variable_name,
+    hub: g.hub,
+  }));
+
   return (
-    <FeedFilterProvider initialTotalCount={studies.length}>
+    <FeedFilterProvider
+      initialTotalCount={studies.length}
+      initialChannels={channels}
+      initialGuidelines={guidelineOptions}
+    >
       <div className="space-y-8">
         <section
           aria-label="SBL News Research Lab"
           className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] -mt-6 w-screen overflow-hidden bg-canvas"
         >
           <img
-            src="/img/space.png"
-            alt="SBL News pixel-art space research backdrop"
+            src="/img/hero-lab.webp"
+            alt="SBL News pixel-art research lab backdrop"
             className="pixelated absolute inset-0 h-full w-full object-cover object-center select-none"
           />
           <div
@@ -42,7 +58,7 @@ export default async function HomePage() {
               className="mt-3 font-pixel text-[11px] uppercase tracking-widest text-[#CBD5E1] sm:text-xs"
               style={{ textShadow: "2px 2px 0px #000000" }}
             >
-              DAILY RESISTANCE-TRAINING RESEARCH
+              CURATED CREATOR EVIDENCE &amp; TRAINING GUIDELINES
             </p>
             <div className="mx-auto mt-6 w-full max-w-3xl text-left">
               <FilterBar mode="search-only" />
@@ -54,7 +70,11 @@ export default async function HomePage() {
           <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-12">
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[280px_minmax(0,1fr)]">
               <TopUsersRail users={topUsers} />
-              <FeedClient initialStudies={studies} />
+              <FeedClient
+                initialStudies={studies}
+                channels={channels}
+                guidelines={guidelineOptions}
+              />
             </div>
           </div>
         </div>

@@ -2,152 +2,134 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
+from src.extraction.gemini_extractor import validate_extraction_result
 from src.models import (
-    DEFAULT_GUIDELINE_SLUGS,
-    RawLiteratureRecord,
-    StudyExtractionSchema,
+    CANONICAL_19_GUIDELINE_SLUGS,
+    CreatorVideoExtractionSchema,
+    ExtractedClaim,
+    ProposedGuidelineDiff,
+    RawCreatorVideoRecord,
 )
 
 
-def test_study_extraction_schema_null_safety_and_no_score_field() -> None:
-    assert "quality_score" not in StudyExtractionSchema.model_fields
-    assert "score" not in StudyExtractionSchema.model_fields
-
-    extraction = StudyExtractionSchema(
-        study_design="rct",
-        population="Untrained young adults",
-        is_human=True,
-        is_trained_population=False,
-        is_acute_emg_only=False,
-        sample_size_n=None,
-        duration_weeks=None,
-        primary_outcome="Quadriceps cross-sectional area",
-        summary_takeaway=(
-            "Eight weeks of resistance training increased muscle thickness. "
-            "Sample size and exact duration were not reported in the abstract."
-        ),
-        limitations=["Sample size not reported in abstract."],
-        matched_guideline_slugs=["weekly-volume"],
-    )
-
-    assert extraction.sample_size_n is None
-    assert extraction.duration_weeks is None
-
-
-def test_study_extraction_schema_rejects_invalid_bounds() -> None:
-    with pytest.raises(ValidationError):
-        StudyExtractionSchema(
-            study_design="rct",
-            population="Trained men",
-            is_human=True,
-            is_trained_population=True,
-            is_acute_emg_only=False,
-            sample_size_n=0,
-            duration_weeks=8.0,
-            primary_outcome="1RM Squat",
-            summary_takeaway=(
-                "Trained lifters improved squat strength significantly. "
-                "Higher weekly volume produced slightly greater gains."
-            ),
-            limitations=["Small cohort."],
-        )
-
-    with pytest.raises(ValidationError):
-        StudyExtractionSchema(
-            study_design="rct",
-            population="Trained men",
-            is_human=True,
-            is_trained_population=True,
-            is_acute_emg_only=False,
-            sample_size_n=24,
-            duration_weeks=-2.0,
-            primary_outcome="1RM Squat",
-            summary_takeaway=(
-                "Trained lifters improved squat strength significantly. "
-                "Higher weekly volume produced slightly greater gains."
-            ),
-            limitations=["Negative duration should fail."],
-        )
-
-
-def test_raw_literature_record_enforces_inspection_depth_rule() -> None:
-    long_body = "x" * 1600
-    full_text_rec = RawLiteratureRecord(
-        doi="10.1519/jsc.0000000000004812",
-        title="Effects of Weekly Set Volume on Hypertrophy in Trained Lifters",
-        journal="Journal of Strength and Conditioning Research",
-        publication_year=2025,
-        published_at=date(2025, 11, 1),
-        primary_url="https://pubmed.ncbi.nlm.nih.gov/12345678/",
-        abstract_text="This randomized controlled trial examined weekly set volume in trained lifters.",
-        full_text_content=long_body,
-        inspection_depth="Full-Text",
-    )
-    assert full_text_rec.inspection_depth == "Full-Text"
-
-    with pytest.raises(ValidationError):
-        RawLiteratureRecord(
-            doi="10.1519/jsc.0000000000004812",
-            title="Effects of Weekly Set Volume on Hypertrophy in Trained Lifters",
-            journal="Journal of Strength and Conditioning Research",
-            publication_year=2025,
-            published_at=date(2025, 11, 1),
-            primary_url="https://pubmed.ncbi.nlm.nih.gov/12345678/",
-            abstract_text="This randomized controlled trial examined weekly set volume in trained lifters.",
-            full_text_content="Too short",
-            inspection_depth="Full-Text",
-        )
-
-
-def _make_extraction_payload(**overrides: object) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "study_design": "rct",
-        "population": "Resistance-trained adults",
-        "is_human": True,
-        "is_trained_population": True,
-        "is_acute_emg_only": False,
-        "sample_size_n": 32,
-        "duration_weeks": 8.0,
-        "primary_outcome": "Quadriceps hypertrophy",
-        "summary_takeaway": (
-            "Full range of motion training increased distal quadriceps growth. "
-            "Both groups improved strength over eight weeks."
-        ),
-        "limitations": ["Small sample size."],
-        "matched_guideline_slugs": ["weekly-volume"],
+def _sample_video(**overrides: object) -> RawCreatorVideoRecord:
+    defaults: dict[str, object] = {
+        "youtube_video_id": "dQw4w9WgXcQ",
+        "channel_id": "UCSoSg7Zhjsjl1-Vo7coevDA",
+        "creator_name": "Jeff Nippard",
+        "channel_url": "https://www.youtube.com/channel/UCSoSg7Zhjsjl1-Vo7coevDA",
+        "title": "How Many Sets Per Session Actually Maximize Muscle Growth",
+        "publication_year": 2026,
+        "published_at": date(2026, 12, 10),
+        "primary_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "video_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+        "duration_seconds": 960,
+        "description_text": "Paper: https://doi.org/10.1007/s40279-024-02000-1",
+        "ingestion_source": "scheduled_rss",
     }
-    payload.update(overrides)
-    return payload
+    defaults.update(overrides)
+    return RawCreatorVideoRecord(**defaults)
 
 
-def test_study_extraction_schema_accepts_default_and_dynamic_kebab_slugs() -> None:
-    dynamic_slugs = ["range-of-motion", "creatine-loading", "a1"]
-    all_slugs = [*DEFAULT_GUIDELINE_SLUGS, *dynamic_slugs]
+def test_raw_creator_video_record_validates_id_and_duration() -> None:
+    video = _sample_video()
+    assert video.youtube_video_id == "dQw4w9WgXcQ"
+    assert video.ingestion_source == "scheduled_rss"
 
-    extraction = StudyExtractionSchema(
-        **_make_extraction_payload(matched_guideline_slugs=all_slugs)
+    with pytest.raises(ValidationError):
+        _sample_video(youtube_video_id="short")
+
+    with pytest.raises(ValidationError):
+        _sample_video(duration_seconds=90)
+
+
+def test_creator_video_extraction_schema_validates_canonical_fields() -> None:
+    extraction = CreatorVideoExtractionSchema(
+        primary_hub="Program Design & Volume",
+        summary_takeaway=(
+            "Per-session hypertrophy plateaus around 6 to 8 hard sets per muscle group. "
+            "Splitting higher weekly volumes across multiple sessions improves stimulus quality."
+        ),
+        extracted_claims=[
+            ExtractedClaim(
+                claim="Diminishing hypertrophy returns emerge beyond roughly 6-8 hard sets per session.",
+                variable_slug="sets-per-session",
+                evidence_context="Synthesizes multi-set vs single-session volume meta-analyses.",
+            )
+        ],
+        limitations=["Most included trials lasted 8-12 weeks."],
+        matched_guideline_slugs=["sets-per-session", "managing-intra-session-fatigue"],
+        cites_meta_analysis=True,
+        cites_human_rct=True,
+        is_trained_population=True,
+        referenced_dois_or_pmids=["10.1007/s40279-024-02000-1"],
+        proposed_guideline_diffs=[
+            ProposedGuidelineDiff(
+                guideline_slug="sets-per-session",
+                drift_type="update_proposal",
+                drift_rationale="Refines upper per-session set cap to ~6-8 hard sets per muscle.",
+                supporting_claims=[
+                    "Diminishing hypertrophy returns emerge beyond roughly 6-8 hard sets per session."
+                ],
+                proposed_practical_prescription="3-8 hard sets / muscle / session",
+                proposed_consensus_summary="Updated non-verbatim summary for sets-per-session.",
+                proposed_evidence_grade="A",
+            )
+        ],
     )
 
-    assert extraction.matched_guideline_slugs == all_slugs
+    assert len(CANONICAL_19_GUIDELINE_SLUGS) == 19
+    assert extraction.primary_hub == "Program Design & Volume"
+    assert extraction.proposed_guideline_diffs[0].drift_type == "update_proposal"
 
 
-@pytest.mark.parametrize(
-    "bad_slug",
-    [
-        "Range-Of-Motion",
-        "range of motion",
-        "range_of_motion",
-        "a",
-        "-slug",
-        "slug-",
-        "range--of-motion",
-        "x" * 65,
-    ],
-)
-def test_study_extraction_schema_rejects_malformed_guideline_slugs(
-    bad_slug: str,
-) -> None:
-    with pytest.raises(ValidationError):
-        StudyExtractionSchema(
-            **_make_extraction_payload(matched_guideline_slugs=[bad_slug])
+def test_validate_extraction_result_strips_unknown_slugs_and_normalizes_anchors() -> None:
+    video = _sample_video(
+        description_text=(
+            "References: https://doi.org/10.1007/s40279-024-02000-1 and "
+            "https://pubmed.ncbi.nlm.nih.gov/39123456/"
         )
+    )
+    extraction = CreatorVideoExtractionSchema(
+        primary_hub="Program Design & Volume",
+        summary_takeaway=(
+            "Per-session hypertrophy plateaus around 6 to 8 hard sets per muscle group. "
+            "Splitting higher weekly volumes across multiple sessions improves stimulus quality."
+        ),
+        extracted_claims=[
+            ExtractedClaim(
+                claim="Valid canonical claim for sets per session.",
+                variable_slug="sets-per-session",
+                evidence_context="Synthesizes dose-response volume research.",
+            ),
+            ExtractedClaim(
+                claim="Unknown slug claim that must be stripped deterministically.",
+                variable_slug="non-existent-slug",
+                evidence_context="Should be removed.",
+            ),
+        ],
+        limitations=["Short-term studies only."],
+        matched_guideline_slugs=["sets-per-session", "invented-slug"],
+        referenced_dois_or_pmids=["10.1007/s40279-024-02000-1"],
+        proposed_guideline_diffs=[
+            ProposedGuidelineDiff(
+                guideline_slug="invented-slug",
+                drift_type="conflict_detected",
+                drift_rationale="Should be stripped because invented-slug is not canonical.",
+                supporting_claims=["Unknown slug claim."],
+            )
+        ],
+    )
+
+    result = validate_extraction_result(
+        extraction=extraction,
+        video=video,
+        guideline_baselines=[{"slug": s} for s in CANONICAL_19_GUIDELINE_SLUGS],
+    )
+
+    assert result.extraction.matched_guideline_slugs == ["sets-per-session"]
+    assert [c.variable_slug for c in result.extraction.extracted_claims] == ["sets-per-session"]
+    assert result.extraction.proposed_guideline_diffs == []
+    assert len(result.research_anchors) == 2
+    assert result.research_anchors[0].doi == "10.1007/s40279-024-02000-1"
+    assert result.research_anchors[1].pubmed_id == "39123456"

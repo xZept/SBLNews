@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { StudySearchSelector } from "../src/components/ui/study-search-selector";
 import {
   filterStudyOptions,
@@ -11,29 +11,23 @@ import {
   type StudySelectorOption,
 } from "../src/lib/study-selector";
 
-vi.mock("../src/lib/actions/moderation", () => ({
-  addSecondaryCommentaryAction: vi.fn(),
-}));
-
-import { SecondaryCommentaryForm } from "../src/components/admin/secondary-commentary-form";
-
 const SAMPLE_STUDIES: StudySelectorOption[] = [
   {
     id: "study-1",
     title: "Effects of Weekly Resistance Training Volume on Muscle Hypertrophy",
-    journal: "Sports Medicine",
+    creator_name: "Renaissance Periodization",
     publication_year: 2024,
   },
   {
     id: "study-2",
     title: "Proximity to Failure and Strength Gains in Trained Lifters",
-    journal: "Journal of Strength and Conditioning Research",
+    creator_name: "House of Hypertrophy",
     publication_year: 2023,
   },
   {
     id: "study-3",
     title: "Protein Timing Around Resistance Exercise: A Meta-Analysis",
-    journal: "British Journal of Sports Medicine",
+    creator_name: "Jeff Nippard",
     publication_year: 2022,
   },
 ];
@@ -46,11 +40,12 @@ describe("filterStudyOptions", () => {
     );
   });
 
-  it("matches case-insensitively across title, journal, and publication_year", () => {
+  it("matches case-insensitively across title, creator_name, and publication_year", () => {
     expect(filterStudyOptions(SAMPLE_STUDIES, "hypertrophy")).toEqual([
       SAMPLE_STUDIES[0],
+      SAMPLE_STUDIES[1],
     ]);
-    expect(filterStudyOptions(SAMPLE_STUDIES, "BRITISH JOURNAL")).toEqual([
+    expect(filterStudyOptions(SAMPLE_STUDIES, "JEFF NIPPARD")).toEqual([
       SAMPLE_STUDIES[2],
     ]);
     expect(filterStudyOptions(SAMPLE_STUDIES, "2023")).toEqual([
@@ -63,7 +58,7 @@ describe("filterStudyOptions", () => {
       SAMPLE_STUDIES[1],
     ]);
     expect(
-      filterStudyOptions(SAMPLE_STUDIES, "sports medicine 2024 volume")
+      filterStudyOptions(SAMPLE_STUDIES, "renaissance 2024 volume")
     ).toEqual([SAMPLE_STUDIES[0]]);
   });
 
@@ -72,9 +67,9 @@ describe("filterStudyOptions", () => {
     expect(filterStudyOptions(SAMPLE_STUDIES, "nonexistent")).toEqual([]);
   });
 
-  it("formats study option labels with title, journal, and year", () => {
+  it("formats study option labels with title, creator_name, and year", () => {
     expect(formatStudyOptionLabel(SAMPLE_STUDIES[0])).toBe(
-      "Effects of Weekly Resistance Training Volume on Muscle Hypertrophy (Sports Medicine · 2024)"
+      "Effects of Weekly Resistance Training Volume on Muscle Hypertrophy (Renaissance Periodization · 2024)"
     );
   });
 });
@@ -174,7 +169,7 @@ describe("StudySearchSelector", () => {
       "utf8"
     );
 
-    expect(source).toContain('emptyMessage = "No matching studies found"');
+    expect(source).toContain('emptyMessage = "No matching creator videos found"');
     expect(source).toContain("whitespace-normal break-words");
     expect(source).toContain('role="listbox"');
     expect(source).toContain('role="option"');
@@ -186,24 +181,11 @@ describe("StudySearchSelector", () => {
     expect(source).toContain('"Escape"');
   });
 
-  it("replaces native study <select> in SecondaryCommentaryForm with StudySearchSelector", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(SecondaryCommentaryForm, {
-        studies: SAMPLE_STUDIES,
-      })
-    );
-
-    expect(html).toContain('id="commentary-study"');
-    expect(html).toContain('role="combobox"');
-    expect(html).not.toContain('<select id="commentary-study"');
-    expect(html).not.toContain('aria-label="Clear selected study"');
-  });
-
   it("merges missing guideline anchorStudies into preloaded options without duplicates", () => {
     const extraStudy: StudySelectorOption = {
       id: "study-outside-top-50",
       title: "Older Meta-Analysis Outside Top 50",
-      journal: "Journal of Sports Sciences",
+      creator_name: "Stronger By Science",
       publication_year: 2019,
     };
 

@@ -25,19 +25,21 @@ describe("STUDY_SUMMARY_COLUMNS egress guard", () => {
     expect(STUDY_SUMMARY_COLUMNS).not.toContain("*");
   });
 
-  it("explicitly excludes abstract_text, full_text_content, and embedding", () => {
+  it("explicitly excludes abstract_text, full_text_content, claims_search_text, and embedding", () => {
     expect(columns).not.toContain("abstract_text");
     expect(columns).not.toContain("full_text_content");
+    expect(columns).not.toContain("claims_search_text");
     expect(columns).not.toContain("embedding");
     expect(columns).not.toContain("search_tsv");
   });
 
-  it("includes required feed and transparency badge columns", () => {
+  it("includes required creator-video feed and transparency badge columns", () => {
     expect(columns).toContain("id");
+    expect(columns).toContain("youtube_video_id");
+    expect(columns).toContain("creator_name");
     expect(columns).toContain("title");
-    expect(columns).toContain("study_design");
-    expect(columns).toContain("inspection_depth");
-    expect(columns).toContain("quality_score");
+    expect(columns).toContain("primary_hub");
+    expect(columns).toContain("has_research_anchor");
     expect(columns).toContain("upvote_count");
     expect(columns).toContain("comment_count");
   });
@@ -109,11 +111,12 @@ describe("Profile & activity projection privacy and egress guards", () => {
     expect(columns).not.toContain("theme_preference");
     expect(columns).not.toContain("role");
     expect(columns).toContain("id");
+    expect(columns).toContain("youtube_video_id");
     expect(columns).toContain("title");
-    expect(columns).toContain("journal");
+    expect(columns).toContain("creator_name");
     expect(columns).toContain("publication_year");
-    expect(columns).toContain("study_design");
-    expect(columns).toContain("quality_score");
+    expect(columns).toContain("published_at");
+    expect(columns).toContain("primary_hub");
   });
 
   it("PROFILE_RECENT_VIEW_COLUMNS excludes private and heavy study fields", () => {
@@ -148,19 +151,21 @@ describe("AI_CITATION_STUDY_COLUMNS egress guard", () => {
     expect(AI_CITATION_STUDY_COLUMNS).not.toContain("*");
   });
 
-  it("strictly excludes abstract_text, full_text_content, embedding, and search_tsv", () => {
+  it("strictly excludes abstract_text, full_text_content, claims_search_text, embedding, and search_tsv", () => {
     expect(columns).not.toContain("abstract_text");
     expect(columns).not.toContain("full_text_content");
+    expect(columns).not.toContain("claims_search_text");
     expect(columns).not.toContain("embedding");
     expect(columns).not.toContain("search_tsv");
   });
 
-  it("includes required citation metadata and limitations", () => {
+  it("includes required creator-video citation metadata, claims, and limitations", () => {
     expect(columns).toContain("id");
+    expect(columns).toContain("youtube_video_id");
+    expect(columns).toContain("creator_name");
     expect(columns).toContain("title");
-    expect(columns).toContain("study_design");
-    expect(columns).toContain("inspection_depth");
-    expect(columns).toContain("quality_score");
+    expect(columns).toContain("primary_hub");
+    expect(columns).toContain("extracted_claims");
     expect(columns).toContain("limitations");
   });
 });

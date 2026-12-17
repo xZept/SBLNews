@@ -2,7 +2,10 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useFeedFilter } from "@/components/feed/feed-filter-context";
+import {
+  useFeedFilter,
+  type GuidelineFilterOption,
+} from "@/components/feed/feed-filter-context";
 import { Search, TerminalCrystal } from "@/components/ui/pixel-icons";
 import { useAccountProfile } from "@/components/layout/account-profile-provider";
 import {
@@ -13,7 +16,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { StudyDesignType } from "@/lib/queries/projections";
+import type {
+  CuratedChannel,
+  GuidelineHubType,
+} from "@/lib/queries/projections";
 import { cn } from "@/lib/utils";
 import {
   AI_QUERY_MAX_LENGTH,
@@ -21,13 +27,17 @@ import {
 } from "@/lib/validations/ai-search";
 import type { FeedTab } from "@/lib/validations/search";
 
-const STUDY_FILTER_PILLS: { value: StudyDesignType | "all"; label: string }[] = [
-  { value: "all", label: "All Designs" },
-  { value: "meta_analysis", label: "Meta-Analysis" },
-  { value: "systematic_review", label: "Systematic Review" },
-  { value: "rct", label: "RCT" },
-  { value: "controlled_trial", label: "Controlled Trial" },
-  { value: "cohort_observational", label: "Cohort / Obs." },
+const HUB_FILTER_PILLS: { value: GuidelineHubType | "all"; label: string }[] = [
+  { value: "all", label: "All Hubs" },
+  { value: "Program Design & Volume", label: "Program Design & Volume" },
+  {
+    value: "Execution, Selection & Intensity",
+    label: "Execution & Intensity",
+  },
+  {
+    value: "Recovery, Nutrition & Progress",
+    label: "Recovery & Nutrition",
+  },
 ];
 
 export type FilterBarMode = "full" | "search-only" | "filters-only";
@@ -36,22 +46,65 @@ export interface FilterBarProps {
   mode?: FilterBarMode;
   tab?: FeedTab;
   onTabChange?: (tab: FeedTab) => void;
-  studyDesign?: StudyDesignType | "all";
-  onStudyDesignChange?: (design: StudyDesignType | "all") => void;
+  hub?: GuidelineHubType | "all";
+  onHubChange?: (hub: GuidelineHubType | "all") => void;
+  guidelineSlug?: string | "all";
+  onGuidelineSlugChange?: (slug: string | "all") => void;
+  channelId?: string | "all";
+  onChannelIdChange?: (channelId: string | "all") => void;
+  researchAnchoredOnly?: boolean;
+  onResearchAnchoredOnlyChange?: (researchAnchoredOnly: boolean) => void;
   trainedOnly?: boolean;
   onTrainedOnlyChange?: (trainedOnly: boolean) => void;
   totalCount?: number;
+  channels?: CuratedChannel[];
+  guidelines?: GuidelineFilterOption[];
+}
+
+function appendCreatorVideoSearchParams(
+  basePath: string,
+  filters: {
+    hub: GuidelineHubType | "all";
+    guidelineSlug: string | "all";
+    channelId: string | "all";
+    researchAnchoredOnly: boolean;
+  }
+): string {
+  const [pathname, existingQuery = ""] = basePath.split("?");
+  const sp = new URLSearchParams(existingQuery);
+  if (filters.hub !== "all") {
+    sp.set("hub", filters.hub);
+  }
+  if (filters.guidelineSlug !== "all") {
+    sp.set("guideline_slug", filters.guidelineSlug);
+  }
+  if (filters.channelId !== "all") {
+    sp.set("channel_id", filters.channelId);
+  }
+  if (filters.researchAnchoredOnly) {
+    sp.set("research_anchored_only", "true");
+  }
+  const qs = sp.toString();
+  return qs ? `${pathname}?${qs}` : pathname;
 }
 
 export function FilterBar({
   mode = "full",
   tab,
   onTabChange,
-  studyDesign,
-  onStudyDesignChange,
+  hub,
+  onHubChange,
+  guidelineSlug,
+  onGuidelineSlugChange,
+  channelId,
+  onChannelIdChange,
+  researchAnchoredOnly,
+  onResearchAnchoredOnlyChange,
   trainedOnly,
   onTrainedOnlyChange,
   totalCount,
+  channels,
+  guidelines,
 }: FilterBarProps) {
   const router = useRouter();
   const { profile, loading: authLoading } = useAccountProfile();
@@ -59,13 +112,30 @@ export function FilterBar({
 
   const activeTab = tab ?? filterCtx.tab;
   const handleTabChange = onTabChange ?? filterCtx.setTab;
-  const activeStudyDesign = studyDesign ?? filterCtx.studyDesign;
-  const handleStudyDesignChange =
-    onStudyDesignChange ?? filterCtx.setStudyDesign;
+  const activeHub = hub ?? filterCtx.hub;
+  const handleHubChange = onHubChange ?? filterCtx.setHub;
+  const activeGuidelineSlug = guidelineSlug ?? filterCtx.guidelineSlug;
+  const handleGuidelineSlugChange =
+    onGuidelineSlugChange ?? filterCtx.setGuidelineSlug;
+  const activeChannelId = channelId ?? filterCtx.channelId;
+  const handleChannelIdChange = onChannelIdChange ?? filterCtx.setChannelId;
+  const activeResearchAnchoredOnly =
+    researchAnchoredOnly ?? filterCtx.researchAnchoredOnly;
+  const handleResearchAnchoredOnlyChange =
+    onResearchAnchoredOnlyChange ?? filterCtx.setResearchAnchoredOnly;
   const activeTrainedOnly = trainedOnly ?? filterCtx.trainedOnly;
   const handleTrainedOnlyChange =
     onTrainedOnlyChange ?? filterCtx.setTrainedOnly;
   const activeTotalCount = totalCount ?? filterCtx.totalCount;
+  const activeChannels = channels ?? filterCtx.channels;
+  const activeGuidelines = guidelines ?? filterCtx.guidelines;
+
+  const visibleGuidelines = React.useMemo(() => {
+    if (activeHub === "all") {
+      return activeGuidelines;
+    }
+    return activeGuidelines.filter((g) => g.hub === activeHub);
+  }, [activeGuidelines, activeHub]);
 
   const [searchQuery, setSearchQuery] = React.useState("");
   const [oauthPromptOpen, setOauthPromptOpen] = React.useState(false);
@@ -78,10 +148,15 @@ export function FilterBar({
     e.preventDefault();
     setValidationError(null);
     setOauthPromptOpen(false);
-    const targetUrl = buildStandardSearchPath({
+    const basePath = buildStandardSearchPath({
       query: searchQuery,
-      studyDesign: activeStudyDesign,
       trainedOnly: activeTrainedOnly,
+    });
+    const targetUrl = appendCreatorVideoSearchParams(basePath, {
+      hub: activeHub,
+      guidelineSlug: activeGuidelineSlug,
+      channelId: activeChannelId,
+      researchAnchoredOnly: activeResearchAnchoredOnly,
     });
     router.push(targetUrl);
   }
@@ -106,10 +181,15 @@ export function FilterBar({
     }
     setValidationError(null);
     setOauthPromptOpen(false);
-    const targetUrl = buildAskAiReturnPath({
+    const basePath = buildAskAiReturnPath({
       query: trimmed,
-      studyDesign: activeStudyDesign,
       trainedOnly: activeTrainedOnly,
+    });
+    const targetUrl = appendCreatorVideoSearchParams(basePath, {
+      hub: activeHub,
+      guidelineSlug: activeGuidelineSlug,
+      channelId: activeChannelId,
+      researchAnchoredOnly: activeResearchAnchoredOnly,
     });
     router.push(targetUrl);
   }
@@ -128,7 +208,7 @@ export function FilterBar({
       >
         <div className="sm:col-span-3 flex flex-col gap-2 sm:flex-row sm:items-center">
           <label htmlFor="feed-search-q" className="sr-only">
-            Search literature or ask a research question
+            Search creator videos or ask a training question
           </label>
           <Input
             ref={searchInputRef}
@@ -143,7 +223,7 @@ export function FilterBar({
               }
             }}
             maxLength={AI_QUERY_MAX_LENGTH}
-            placeholder="Search literature or ask a research question..."
+            placeholder="Search creator videos or ask a training question..."
             aria-invalid={validationError ? true : undefined}
             aria-describedby={
               validationError ? "feed-search-validation" : undefined
@@ -191,7 +271,6 @@ export function FilterBar({
         >
           <AskAiOAuthPrompt
             query={searchQuery}
-            studyDesign={activeStudyDesign}
             trainedOnly={activeTrainedOnly}
             onDismiss={() => setOauthPromptOpen(false)}
           />
@@ -214,7 +293,7 @@ export function FilterBar({
           QUEST BOARD • FILTER &amp; SEARCH DECK
         </span>
         <span className="font-mono text-xs font-semibold text-muted">
-          {activeTotalCount} {activeTotalCount === 1 ? "study" : "studies"}
+          {activeTotalCount} {activeTotalCount === 1 ? "video" : "videos"}
         </span>
       </div>
 
@@ -223,7 +302,7 @@ export function FilterBar({
       {showFilters && (
         <>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Tabs
                 value={activeTab}
                 onValueChange={(value) => handleTabChange(value as FeedTab)}
@@ -237,6 +316,26 @@ export function FilterBar({
 
               <button
                 type="button"
+                onClick={() =>
+                  handleResearchAnchoredOnlyChange(!activeResearchAnchoredOnly)
+                }
+                aria-pressed={activeResearchAnchoredOnly}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-sm border-2 border-border px-3 py-1.5 font-mono text-xs font-bold shadow-control transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none cursor-pointer",
+                  activeResearchAnchoredOnly
+                    ? "bg-badge-fulltext text-accent-ink"
+                    : "bg-canvas text-ink hover:bg-surface"
+                )}
+              >
+                <span>
+                  {activeResearchAnchoredOnly
+                    ? "✓ Research Anchored"
+                    : "Research Anchored"}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => handleTrainedOnlyChange(!activeTrainedOnly)}
                 aria-pressed={activeTrainedOnly}
                 className={cn(
@@ -247,9 +346,7 @@ export function FilterBar({
                 )}
               >
                 <span>
-                  {activeTrainedOnly
-                    ? "✓ Trained Lifters Only"
-                    : "Trained Lifters Only"}
+                  {activeTrainedOnly ? "✓ Trained Focus" : "Trained Focus"}
                 </span>
               </button>
             </div>
@@ -257,16 +354,29 @@ export function FilterBar({
 
           <div
             role="group"
-            aria-label="Filter by study design"
+            aria-label="Filter by training hub"
             className="mt-3 flex flex-wrap items-center gap-1.5 border-t-2 border-border/15 pt-2.5"
           >
-            {STUDY_FILTER_PILLS.map((pill) => {
-              const active = activeStudyDesign === pill.value;
+            {HUB_FILTER_PILLS.map((pill) => {
+              const active = activeHub === pill.value;
               return (
                 <button
                   key={pill.value}
                   type="button"
-                  onClick={() => handleStudyDesignChange(pill.value)}
+                  onClick={() => {
+                    handleHubChange(pill.value);
+                    if (
+                      pill.value !== "all" &&
+                      activeGuidelineSlug !== "all" &&
+                      !activeGuidelines.some(
+                        (g) =>
+                          g.slug === activeGuidelineSlug &&
+                          g.hub === pill.value
+                      )
+                    ) {
+                      handleGuidelineSlugChange("all");
+                    }
+                  }}
                   aria-pressed={active}
                   className={cn(
                     "rounded-sm border-[1.5px] border-border px-2.5 py-1 font-mono text-xs font-semibold transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px] cursor-pointer",
@@ -280,6 +390,60 @@ export function FilterBar({
               );
             })}
           </div>
+
+          {(activeChannels.length > 0 || visibleGuidelines.length > 0) && (
+            <div className="mt-2.5 grid grid-cols-1 gap-2 border-t-2 border-border/15 pt-2.5 sm:grid-cols-2">
+              {activeChannels.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="feed-filter-channel"
+                    className="shrink-0 font-mono text-[11px] font-bold uppercase text-muted"
+                  >
+                    Channel
+                  </label>
+                  <select
+                    id="feed-filter-channel"
+                    value={activeChannelId}
+                    onChange={(e) => handleChannelIdChange(e.target.value)}
+                    className="min-w-0 flex-1 rounded-sm border-[1.5px] border-border bg-canvas px-2.5 py-1.5 font-mono text-xs font-semibold text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
+                  >
+                    <option value="all">All Channels</option>
+                    {activeChannels.map((channel) => (
+                      <option key={channel.channel_id} value={channel.channel_id}>
+                        {channel.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {visibleGuidelines.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="feed-filter-guideline"
+                    className="shrink-0 font-mono text-[11px] font-bold uppercase text-muted"
+                  >
+                    Variable
+                  </label>
+                  <select
+                    id="feed-filter-guideline"
+                    value={activeGuidelineSlug}
+                    onChange={(e) =>
+                      handleGuidelineSlugChange(e.target.value)
+                    }
+                    className="min-w-0 flex-1 rounded-sm border-[1.5px] border-border bg-canvas px-2.5 py-1.5 font-mono text-xs font-semibold text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
+                  >
+                    <option value="all">All 19 Variables</option>
+                    {visibleGuidelines.map((g) => (
+                      <option key={g.slug} value={g.slug}>
+                        {g.variable_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </section>

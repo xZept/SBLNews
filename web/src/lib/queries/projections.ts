@@ -1,28 +1,31 @@
 /**
  * Egress-safe summary column projection for feed (/), search (/search),
- * and related-study list queries.
+ * and related creator-video list queries.
  *
- * Explicitly EXCLUDES `abstract_text` and `embedding` (vector(768)) to protect
- * Supabase Free's 5 GB monthly egress quota.
+ * Explicitly EXCLUDES `embedding` (vector(768)), `claims_search_text`,
+ * and any raw transcript text (never persisted) to protect Supabase Free's
+ * 5 GB monthly egress quota.
  */
 export const STUDY_SUMMARY_COLUMNS = `
   id,
-  doi,
-  pubmed_id,
+  youtube_video_id,
+  channel_id,
+  creator_name,
+  channel_url,
   title,
-  journal,
   publication_year,
   published_at,
   primary_url,
-  study_design,
-  population,
-  is_trained_population,
-  sample_size_n,
-  duration_weeks,
-  primary_outcome,
+  video_embed_url,
+  duration_seconds,
+  primary_hub,
+  matched_guideline_slugs,
   summary_takeaway,
-  inspection_depth,
-  quality_score,
+  research_anchors,
+  has_research_anchor,
+  cites_meta_analysis,
+  cites_human_rct,
+  is_trained_population,
   upvote_count,
   comment_count
 ` as const;
@@ -79,11 +82,12 @@ export const TOP_AURA_USER_COLUMNS = `
 
 export const STUDY_SHARE_CARD_COLUMNS = `
   id,
+  youtube_video_id,
   title,
-  journal,
+  creator_name,
   publication_year,
-  study_design,
-  quality_score
+  published_at,
+  primary_hub
 ` as const;
 
 export const PROFILE_RECENT_VIEW_COLUMNS = `
@@ -91,11 +95,12 @@ export const PROFILE_RECENT_VIEW_COLUMNS = `
   viewed_at,
   study:studies!recent_study_views_study_id_fkey (
     id,
+    youtube_video_id,
     title,
-    journal,
+    creator_name,
     publication_year,
-    study_design,
-    quality_score
+    published_at,
+    primary_hub
   )
 ` as const;
 
@@ -110,11 +115,12 @@ export const DIRECT_MESSAGE_COLUMNS = `
   created_at,
   study:studies!direct_messages_study_id_fkey (
     id,
+    youtube_video_id,
     title,
-    journal,
+    creator_name,
     publication_year,
-    study_design,
-    quality_score
+    published_at,
+    primary_hub
   )
 ` as const;
 
@@ -125,9 +131,11 @@ export const PROFILE_COMMENT_HISTORY_COLUMNS = `
   created_at,
   study:studies!comments_study_id_fkey (
     id,
+    youtube_video_id,
     title,
-    journal,
-    publication_year
+    creator_name,
+    publication_year,
+    published_at
   )
 ` as const;
 
@@ -136,42 +144,60 @@ export const PROFILE_UPVOTED_STUDY_COLUMNS = `
   created_at,
   study:studies!votes_study_id_fkey (
     id,
+    youtube_video_id,
     title,
-    journal,
+    creator_name,
     publication_year,
-    study_design,
-    quality_score
+    published_at,
+    primary_hub
   )
 ` as const;
-
-export type StudyDesignType =
-  | "meta_analysis"
-  | "systematic_review"
-  | "rct"
-  | "controlled_trial"
-  | "cohort_observational"
-  | "acute_crossover"
-  | "animal_in_vitro"
-  | "review_commentary";
-
-export type InspectionDepthType = "Full-Text" | "Abstract-Only";
 
 export type PublicationStatusType = "pending" | "published" | "rejected";
 
 export type GuidelineHubType =
-  | "Hypertrophy"
-  | "Maximal Strength"
-  | "Recovery & Nutrition";
+  | "Program Design & Volume"
+  | "Execution, Selection & Intensity"
+  | "Recovery, Nutrition & Progress";
 
 export type EvidenceGradeType = "A" | "B" | "C" | "D";
 
 export type DriftAlertStatusType = "pending" | "approved" | "dismissed";
 
-export type CommentaryPlatformType =
-  | "YouTube"
-  | "Podcast"
-  | "Article"
-  | "Social";
+export type DriftType = "update_proposal" | "conflict_detected";
+
+export type VideoIngestionSourceType = "scheduled_rss" | "manual_admin";
+
+export type VideoIngestionStatusType =
+  | "reserved"
+  | "processed"
+  | "skipped_no_captions"
+  | "deferred_quota_cap"
+  | "failed_transient";
+
+export interface ResearchAnchor {
+  label: string;
+  url: string;
+  doi: string | null;
+  pubmed_id: string | null;
+}
+
+export interface ExtractedClaim {
+  claim: string;
+  variable_slug: string;
+  evidence_context: string;
+}
+
+export interface CuratedChannel {
+  channel_id: string;
+  uulf_playlist_id: string;
+  display_name: string;
+  channel_url: string;
+  is_active: boolean;
+  last_polled_at: string | null;
+  last_poll_status: string | null;
+  consecutive_failures: number;
+}
 
 export interface Profile {
   id: string;
@@ -207,17 +233,20 @@ export interface TopAuraUser {
   aura_score: number;
 }
 
+export interface ProfileVideoCardSummary {
+  id: string;
+  youtube_video_id: string;
+  title: string;
+  creator_name: string;
+  publication_year: number;
+  published_at: string;
+  primary_hub: GuidelineHubType;
+}
+
 export interface ProfileRecentViewItem {
   study_id: string;
   viewed_at: string;
-  study: {
-    id: string;
-    title: string;
-    journal: string;
-    publication_year: number;
-    study_design: StudyDesignType;
-    quality_score: number;
-  };
+  study: ProfileVideoCardSummary;
 }
 
 export interface ProfileSocialContext {
@@ -246,27 +275,13 @@ export interface DirectMessageItem {
   has_study_attachment: boolean;
   read_at: string | null;
   created_at: string;
-  study: {
-    id: string;
-    title: string;
-    journal: string;
-    publication_year: number;
-    study_design: StudyDesignType;
-    quality_score: number;
-  } | null;
+  study: ProfileVideoCardSummary | null;
 }
 
 export interface ProfileUpvotedStudyItem {
   study_id: string;
   voted_at: string;
-  study: {
-    id: string;
-    title: string;
-    journal: string;
-    publication_year: number;
-    study_design: StudyDesignType;
-    quality_score: number;
-  };
+  study: ProfileVideoCardSummary;
 }
 
 export interface ProfileCommentHistoryItem {
@@ -276,9 +291,11 @@ export interface ProfileCommentHistoryItem {
   created_at: string;
   study: {
     id: string;
+    youtube_video_id: string;
     title: string;
-    journal: string;
+    creator_name: string;
     publication_year: number;
+    published_at: string;
   };
 }
 
@@ -288,48 +305,42 @@ export interface CursorPage<T, C> {
   hasMore: boolean;
 }
 
-export interface StudySummary {
+export interface CreatorVideoSummary {
   id: string;
-  doi: string | null;
-  pubmed_id: string | null;
+  youtube_video_id: string;
+  channel_id: string | null;
+  creator_name: string;
+  channel_url: string;
   title: string;
-  journal: string;
   publication_year: number;
   published_at: string;
   primary_url: string;
-  study_design: StudyDesignType;
-  population: string;
-  is_trained_population: boolean;
-  sample_size_n: number | null;
-  duration_weeks: number | null;
-  primary_outcome: string;
+  video_embed_url: string;
+  duration_seconds: number | null;
+  primary_hub: GuidelineHubType;
+  matched_guideline_slugs: string[];
   summary_takeaway: string;
-  inspection_depth: InspectionDepthType;
-  quality_score: number;
+  research_anchors: ResearchAnchor[];
+  has_research_anchor: boolean;
+  cites_meta_analysis: boolean;
+  cites_human_rct: boolean;
+  is_trained_population: boolean;
   upvote_count: number;
   comment_count: number;
 }
 
-export interface StudyDetail extends StudySummary {
-  openalex_id: string | null;
-  is_human: boolean;
-  is_acute_emg_only: boolean;
+export interface CreatorVideoDetail extends CreatorVideoSummary {
+  extracted_claims: ExtractedClaim[];
   limitations: string[];
+  ingestion_source: VideoIngestionSourceType;
   publication_status: PublicationStatusType;
-  abstract_text: string | null;
   created_at: string;
   updated_at: string;
 }
 
-export interface SecondaryCommentary {
-  id: string;
-  study_id: string;
-  platform: CommentaryPlatformType;
-  creator_name: string;
-  title: string;
-  url: string;
-  created_at: string;
-}
+/** Backwards-compatible aliases for shared community/study route plumbing */
+export type StudySummary = CreatorVideoSummary;
+export type StudyDetail = CreatorVideoDetail;
 
 export interface StudyComment {
   id: string;
@@ -364,6 +375,7 @@ export interface Guideline {
   consensus_summary: string;
   practical_prescription: string;
   anchor_study_ids: string[];
+  research_anchors: ResearchAnchor[];
   changelog: GuidelineChangelogEntry[];
   updated_at: string;
 }
@@ -372,7 +384,12 @@ export interface ConsensusDriftAlert {
   id: string;
   guideline_id: string;
   trigger_study_id: string;
+  drift_type: DriftType;
   drift_rationale: string;
+  supporting_claims: string[];
+  proposed_consensus_summary: string | null;
+  proposed_practical_prescription: string | null;
+  proposed_evidence_grade: EvidenceGradeType | null;
   status: DriftAlertStatusType;
   reviewer_id: string | null;
   reviewer_notes: string | null;
@@ -380,13 +397,30 @@ export interface ConsensusDriftAlert {
   resolved_at: string | null;
 }
 
+export interface VideoIngestionLedgerItem {
+  id: string;
+  youtube_video_id: string;
+  billing_month: string;
+  source: VideoIngestionSourceType;
+  status: VideoIngestionStatusType;
+  credits_charged: number;
+  video_url: string;
+  video_title: string | null;
+  detail_message: string | null;
+  study_id: string | null;
+  submitted_by: string | null;
+  attempted_at: string;
+  updated_at: string;
+}
+
 /**
- * Egress-safe projection for AI-assisted literature synthesis citations.
- * Extends STUDY_SUMMARY_COLUMNS with `limitations` while strictly excluding
- * `abstract_text` and `embedding` (vector(768)).
+ * Egress-safe projection for AI-assisted creator-video synthesis citations.
+ * Extends STUDY_SUMMARY_COLUMNS with `extracted_claims` and `limitations`
+ * while strictly excluding `embedding`, `claims_search_text`, and any raw transcript.
  */
 export const AI_CITATION_STUDY_COLUMNS = `
   ${STUDY_SUMMARY_COLUMNS},
+  extracted_claims,
   limitations
 ` as const;
 
@@ -397,20 +431,19 @@ export type AiTierName = "groq" | "openrouter" | "gemini";
 export interface AiCitationStudy {
   citation_label: AiCitationLabel;
   id: string;
+  youtube_video_id: string;
+  creator_name: string;
   title: string;
-  journal: string;
   publication_year: number;
+  published_at: string;
   primary_url: string;
-  study_design: StudyDesignType;
-  population: string;
-  is_trained_population: boolean;
-  sample_size_n: number | null;
-  duration_weeks: number | null;
-  primary_outcome: string;
+  primary_hub: GuidelineHubType;
+  matched_guideline_slugs: string[];
   summary_takeaway: string;
+  extracted_claims: ExtractedClaim[];
   limitations: string[];
-  inspection_depth: InspectionDepthType;
-  quality_score: number;
+  research_anchors: ResearchAnchor[];
+  is_trained_population: boolean;
 }
 
 export interface AiQuotaStatus {

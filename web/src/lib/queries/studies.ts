@@ -6,15 +6,16 @@ import {
   STUDY_SUMMARY_COLUMNS,
   type AiCitationLabel,
   type AiCitationStudy,
-  type SecondaryCommentary,
+  type CuratedChannel,
+  type CursorPage,
+  type ExtractedClaim,
+  type GuidelineHubType,
+  type ResearchAnchor,
   type StudyComment,
   type StudyDetail,
   type StudySummary,
 } from "@/lib/queries/projections";
-import {
-  HybridSearchSchema,
-  type HybridSearchInput,
-} from "@/lib/validations/search";
+import { SEARCH_QUERY_MAX_LENGTH } from "@/lib/validations/search";
 import {
   GEMINI_EMBEDDING_MODEL,
   generateQueryEmbedding,
@@ -24,22 +25,130 @@ export { GEMINI_EMBEDDING_MODEL, generateQueryEmbedding };
 
 const STUDY_DETAIL_COLUMNS = `
   ${STUDY_SUMMARY_COLUMNS},
-  openalex_id,
-  is_human,
-  is_acute_emg_only,
+  extracted_claims,
   limitations,
+  ingestion_source,
   publication_status,
-  abstract_text,
   created_at,
   updated_at
 ` as const;
 
+const CURATED_CHANNEL_COLUMNS = `
+  channel_id,
+  uulf_playlist_id,
+  display_name,
+  channel_url,
+  is_active,
+  last_polled_at,
+  last_poll_status,
+  consecutive_failures
+` as const;
+
 const UuidSchema = z.string().uuid();
 
+const GuidelineHubSchema = z.enum([
+  "Program Design & Volume",
+  "Execution, Selection & Intensity",
+  "Recovery, Nutrition & Progress",
+]);
+
+const OptionalStringSchema = z.preprocess(
+  (val) => (typeof val === "string" && val.trim().length > 0 ? val.trim() : undefined),
+  z.string().max(120).optional()
+);
+
+const OptionalBooleanSchema = z.preprocess((val) => {
+  if (val === "" || val === null || val === undefined) return undefined;
+  if (val === true || val === "true" || val === "on" || val === "1") return true;
+  if (val === false || val === "false" || val === "0") return false;
+  return val;
+}, z.boolean().optional());
+
+const CreatorVideoSearchSchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(
+      SEARCH_QUERY_MAX_LENGTH,
+      `Query must be ${SEARCH_QUERY_MAX_LENGTH} characters or fewer`
+    )
+    .default(""),
+  hub: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    GuidelineHubSchema.optional()
+  ),
+  guidelineSlug: OptionalStringSchema,
+  channelId: OptionalStringSchema,
+  researchAnchoredOnly: OptionalBooleanSchema,
+  trainedOnly: OptionalBooleanSchema,
+  trained_only: OptionalBooleanSchema,
+  limit: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    z.coerce.number().int().min(1).max(50).default(48)
+  ),
+  page: z.preprocess(
+    (val) => {
+      if (val === "" || val === null || val === undefined) return undefined;
+      const parsed = Number(val);
+      if (!Number.isFinite(parsed) || Math.trunc(parsed) < 1) return 1;
+      return Math.trunc(parsed);
+    },
+    z.number().int().min(1).default(1)
+  ),
+});
+
+export type CreatorVideoSearchInput = z.input<typeof CreatorVideoSearchSchema>;
+
+export interface PublishedStudiesCursor {
+  published_at: string;
+  id: string;
+}
+
+export interface PublishedStudiesPageParams {
+  limit?: number;
+  cursor?: PublishedStudiesCursor | null;
+  hub?: GuidelineHubType | null;
+  guidelineSlug?: string | null;
+  channelId?: string | null;
+  researchAnchoredOnly?: boolean;
+  trainedOnly?: boolean;
+}
+
+function normalizeResearchAnchors(raw: unknown): ResearchAnchor[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item) => ({
+      label: typeof item.label === "string" ? item.label : "",
+      url: typeof item.url === "string" ? item.url : "",
+      doi: typeof item.doi === "string" ? item.doi : null,
+      pubmed_id: typeof item.pubmed_id === "string" ? item.pubmed_id : null,
+    }))
+    .filter((item) => item.label.length > 0 && item.url.length > 0);
+}
+
+function normalizeExtractedClaims(raw: unknown): ExtractedClaim[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item) => ({
+      claim: typeof item.claim === "string" ? item.claim : "",
+      variable_slug: typeof item.variable_slug === "string" ? item.variable_slug : "",
+      evidence_context:
+        typeof item.evidence_context === "string" ? item.evidence_context : "",
+    }))
+    .filter((item) => item.claim.length > 0);
+}
+
+function normalizeStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is string => typeof item === "string");
+}
+
 /**
- * Fetches published study summaries for the ISR-cached main feed (/).
+ * Fetches published creator videos for the ISR-cached main feed (/).
  * Uses the cookie-free public Supabase client and strictly projects
- * STUDY_SUMMARY_COLUMNS (excluding abstract_text and embedding).
+ * STUDY_SUMMARY_COLUMNS (excluding embedding, claims_search_text, and any raw transcript).
  */
 export async function getFeedStudies(limit = 100): Promise<StudySummary[]> {
   if (
@@ -55,7 +164,7 @@ export async function getFeedStudies(limit = 100): Promise<StudySummary[]> {
     .select(STUDY_SUMMARY_COLUMNS)
     .eq("publication_status", "published")
     .order("published_at", { ascending: false })
-    .order("quality_score", { ascending: false })
+    .order("upvote_count", { ascending: false })
     .limit(limit);
 
   if (error) {
@@ -67,9 +176,80 @@ export async function getFeedStudies(limit = 100): Promise<StudySummary[]> {
 }
 
 /**
- * Fetches full structured metadata for a published study (/study/[id]) using
+ * Fetches a cursor-paginated page of published creator videos for the feed
+ * with optional deterministic hub, guideline variable, channel, research-anchor,
+ * and trained-focus filters.
+ */
+export async function fetchPublishedStudiesPage(
+  params: PublishedStudiesPageParams = {}
+): Promise<CursorPage<StudySummary, PublishedStudiesCursor>> {
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  ) {
+    return { items: [], nextCursor: null, hasMore: false };
+  }
+
+  const limit = Math.max(1, Math.min(50, Math.floor(params.limit ?? 12)));
+  const supabase = createPublicClient();
+
+  let query = supabase
+    .from("studies")
+    .select(STUDY_SUMMARY_COLUMNS)
+    .eq("publication_status", "published");
+
+  if (params.hub) {
+    query = query.eq("primary_hub", params.hub);
+  }
+  if (params.guidelineSlug) {
+    query = query.contains("matched_guideline_slugs", [params.guidelineSlug]);
+  }
+  if (params.channelId) {
+    query = query.eq("channel_id", params.channelId);
+  }
+  if (params.researchAnchoredOnly) {
+    query = query.eq("has_research_anchor", true);
+  }
+  if (params.trainedOnly) {
+    query = query.eq("is_trained_population", true);
+  }
+  if (params.cursor) {
+    query = query.or(
+      `published_at.lt.${params.cursor.published_at},and(published_at.eq.${params.cursor.published_at},id.lt.${params.cursor.id})`
+    );
+  }
+
+  const { data, error } = await query
+    .order("published_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit + 1);
+
+  if (error || !data) {
+    if (error) {
+      console.error("Error fetching published studies page:", error.message);
+    }
+    return { items: [], nextCursor: null, hasMore: false };
+  }
+
+  const rows = data as StudySummary[];
+  const hasMore = rows.length > limit;
+  const items = hasMore ? rows.slice(0, limit) : rows;
+  const lastItem = items[items.length - 1];
+
+  return {
+    items,
+    nextCursor:
+      hasMore && lastItem
+        ? { published_at: lastItem.published_at, id: lastItem.id }
+        : null,
+    hasMore,
+  };
+}
+
+/**
+ * Fetches full structured metadata for a published creator video (/study/[id]) using
  * the cookie-free public Supabase client, memoized per request via React.cache.
- * Explicitly excludes `embedding` and unpublished records.
+ * Explicitly excludes `embedding`, `claims_search_text`, and unpublished records.
  */
 export const getPublicStudyDetail = cache(
   async (id: string): Promise<StudyDetail | null> => {
@@ -97,9 +277,12 @@ export const getPublicStudyDetail = cache(
   }
 );
 
+export const fetchStudyDetail = getPublicStudyDetail;
+
 /**
- * Fetches full structured metadata for a single study (/study/[id]).
- * Explicitly excludes `embedding`.
+ * Fetches full structured metadata for a single creator video (/study/[id])
+ * using the request-scoped authenticated client (allows admins to inspect pending records).
+ * Explicitly excludes `embedding` and `claims_search_text`.
  */
 export async function getStudyDetail(id: string): Promise<StudyDetail | null> {
   if (
@@ -125,7 +308,70 @@ export async function getStudyDetail(id: string): Promise<StudyDetail | null> {
 }
 
 /**
- * Fetches nested discussion comments for a study, ordered chronologically.
+ * Fetches related published creator videos in the same Training Hub,
+ * strictly projecting STUDY_SUMMARY_COLUMNS.
+ */
+export async function getRelatedStudies(
+  study: Pick<StudySummary, "id" | "primary_hub">,
+  limit = 4
+): Promise<StudySummary[]> {
+  if (
+    !UuidSchema.safeParse(study.id).success ||
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  ) {
+    return [];
+  }
+
+  const supabase = createPublicClient();
+  const { data, error } = await supabase
+    .from("studies")
+    .select(STUDY_SUMMARY_COLUMNS)
+    .eq("publication_status", "published")
+    .eq("primary_hub", study.primary_hub)
+    .neq("id", study.id)
+    .order("published_at", { ascending: false })
+    .order("upvote_count", { ascending: false })
+    .limit(limit);
+
+  if (error || !data) {
+    return [];
+  }
+
+  return data as StudySummary[];
+}
+
+/**
+ * Fetches active curated creator channels from `public.curated_channels`
+ * for feed/search filter dropdowns and attribution displays.
+ */
+export async function fetchCuratedChannels(): Promise<CuratedChannel[]> {
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  ) {
+    return [];
+  }
+
+  const supabase = createPublicClient();
+  const { data, error } = await supabase
+    .from("curated_channels")
+    .select(CURATED_CHANNEL_COLUMNS)
+    .eq("is_active", true)
+    .order("display_name", { ascending: true });
+
+  if (error || !data) {
+    if (error) {
+      console.error("Error fetching curated channels:", error.message);
+    }
+    return [];
+  }
+
+  return data as CuratedChannel[];
+}
+
+/**
+ * Fetches nested discussion comments for a creator video, ordered chronologically.
  */
 export async function getStudyComments(
   studyId: string
@@ -207,34 +453,6 @@ export async function getStudyComments(
   });
 }
 
-/**
- * Fetches optional secondary creator commentary links attached to a study.
- */
-export async function getSecondaryCommentaries(
-  studyId: string
-): Promise<SecondaryCommentary[]> {
-  if (
-    !UuidSchema.safeParse(studyId).success ||
-    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  ) {
-    return [];
-  }
-
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("secondary_commentaries")
-    .select("id, study_id, platform, creator_name, title, url, created_at")
-    .eq("study_id", studyId)
-    .order("created_at", { ascending: true });
-
-  if (error || !data) {
-    return [];
-  }
-
-  return data as SecondaryCommentary[];
-}
-
 export interface HybridSearchResult extends StudySummary {
   hybrid_score: number;
 }
@@ -249,9 +467,9 @@ export interface HybridSearchResponse {
  * the `search_studies_hybrid` PostgreSQL RPC, projecting summary columns only.
  */
 export async function searchStudiesHybrid(
-  rawParams: Partial<HybridSearchInput>
+  rawParams: Partial<CreatorVideoSearchInput>
 ): Promise<HybridSearchResponse> {
-  const parsed = HybridSearchSchema.safeParse(rawParams);
+  const parsed = CreatorVideoSearchSchema.safeParse(rawParams);
   if (!parsed.success) {
     return { results: [], usedSemantic: false };
   }
@@ -270,9 +488,11 @@ export async function searchStudiesHybrid(
   const { data, error } = await supabase.rpc("search_studies_hybrid", {
     query_text: params.q,
     query_embedding: embedding ? `[${embedding.join(",")}]` : null,
-    filter_study_design: params.study_design ?? null,
-    filter_min_duration_weeks: params.min_duration_weeks ?? null,
-    filter_trained_only: params.trained_only ?? null,
+    filter_hub: params.hub ?? null,
+    filter_guideline_slug: params.guidelineSlug ?? null,
+    filter_channel_id: params.channelId ?? null,
+    filter_research_anchored_only: params.researchAnchoredOnly ?? null,
+    filter_trained_only: params.trainedOnly ?? params.trained_only ?? null,
     match_limit: params.limit,
   });
 
@@ -298,12 +518,13 @@ const CITATION_LABELS: readonly AiCitationLabel[] = [
 ];
 
 /**
- * Retrieves the top 3-5 deterministically ranked published studies for AI
- * synthesis using `search_studies_hybrid` and enriches them with `limitations`
- * via `AI_CITATION_STUDY_COLUMNS` (strictly excluding `abstract_text` and `embedding`).
+ * Retrieves the top 3-5 deterministically ranked published creator videos for AI
+ * synthesis using `search_studies_hybrid` and enriches them with `extracted_claims`
+ * and `limitations` via `AI_CITATION_STUDY_COLUMNS`
+ * (strictly excluding `embedding`, `claims_search_text`, and any raw transcript).
  */
 export async function getAiCitationStudies(
-  rawParams: Partial<HybridSearchInput>,
+  rawParams: Partial<CreatorVideoSearchInput>,
   limit = 5
 ): Promise<AiCitationStudy[]> {
   const clampedLimit = Math.max(3, Math.min(5, Math.floor(limit)));
@@ -333,20 +554,19 @@ export async function getAiCitationStudies(
     return topResults.map((study, index) => ({
       citation_label: CITATION_LABELS[index] ?? "S5",
       id: study.id,
+      youtube_video_id: study.youtube_video_id,
+      creator_name: study.creator_name,
       title: study.title,
-      journal: study.journal,
       publication_year: study.publication_year,
+      published_at: study.published_at,
       primary_url: study.primary_url,
-      study_design: study.study_design,
-      population: study.population,
-      is_trained_population: study.is_trained_population,
-      sample_size_n: study.sample_size_n,
-      duration_weeks: study.duration_weeks,
-      primary_outcome: study.primary_outcome,
+      primary_hub: study.primary_hub,
+      matched_guideline_slugs: normalizeStringArray(study.matched_guideline_slugs),
       summary_takeaway: study.summary_takeaway,
+      extracted_claims: [],
       limitations: [],
-      inspection_depth: study.inspection_depth,
-      quality_score: study.quality_score,
+      research_anchors: normalizeResearchAnchors(study.research_anchors),
+      is_trained_population: study.is_trained_population,
     }));
   }
 
@@ -359,52 +579,51 @@ export async function getAiCitationStudies(
 
   return topResults.map((fallback, index) => {
     const row = byId.get(fallback.id);
-    const rawLimitations = row?.limitations;
-    const limitations = Array.isArray(rawLimitations)
-      ? rawLimitations.filter((item): item is string => typeof item === "string")
-      : [];
 
     return {
       citation_label: CITATION_LABELS[index] ?? "S5",
       id: fallback.id,
+      youtube_video_id:
+        typeof row?.youtube_video_id === "string"
+          ? row.youtube_video_id
+          : fallback.youtube_video_id,
+      creator_name:
+        typeof row?.creator_name === "string"
+          ? row.creator_name
+          : fallback.creator_name,
       title: typeof row?.title === "string" ? row.title : fallback.title,
-      journal: typeof row?.journal === "string" ? row.journal : fallback.journal,
       publication_year:
         typeof row?.publication_year === "number"
           ? row.publication_year
           : fallback.publication_year,
+      published_at:
+        typeof row?.published_at === "string"
+          ? row.published_at
+          : fallback.published_at,
       primary_url:
         typeof row?.primary_url === "string"
           ? row.primary_url
           : fallback.primary_url,
-      study_design: fallback.study_design,
-      population:
-        typeof row?.population === "string"
-          ? row.population
-          : fallback.population,
-      is_trained_population:
-        typeof row?.is_trained_population === "boolean"
-          ? row.is_trained_population
-          : fallback.is_trained_population,
-      sample_size_n:
-        typeof row?.sample_size_n === "number" || row?.sample_size_n === null
-          ? (row.sample_size_n as number | null)
-          : fallback.sample_size_n,
-      duration_weeks:
-        typeof row?.duration_weeks === "number" || row?.duration_weeks === null
-          ? (row.duration_weeks as number | null)
-          : fallback.duration_weeks,
-      primary_outcome:
-        typeof row?.primary_outcome === "string"
-          ? row.primary_outcome
-          : fallback.primary_outcome,
+      primary_hub:
+        typeof row?.primary_hub === "string"
+          ? (row.primary_hub as GuidelineHubType)
+          : fallback.primary_hub,
+      matched_guideline_slugs: row?.matched_guideline_slugs
+        ? normalizeStringArray(row.matched_guideline_slugs)
+        : normalizeStringArray(fallback.matched_guideline_slugs),
       summary_takeaway:
         typeof row?.summary_takeaway === "string"
           ? row.summary_takeaway
           : fallback.summary_takeaway,
-      limitations,
-      inspection_depth: fallback.inspection_depth,
-      quality_score: fallback.quality_score,
+      extracted_claims: normalizeExtractedClaims(row?.extracted_claims),
+      limitations: normalizeStringArray(row?.limitations),
+      research_anchors: row?.research_anchors
+        ? normalizeResearchAnchors(row.research_anchors)
+        : normalizeResearchAnchors(fallback.research_anchors),
+      is_trained_population:
+        typeof row?.is_trained_population === "boolean"
+          ? row.is_trained_population
+          : fallback.is_trained_population,
     };
   });
 }

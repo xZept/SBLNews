@@ -39,9 +39,9 @@ export interface GuidelineVariableFormProps {
 }
 
 const HUB_OPTIONS: readonly GuidelineHubType[] = [
-  "Hypertrophy",
-  "Maximal Strength",
-  "Recovery & Nutrition",
+  "Program Design & Volume",
+  "Execution, Selection & Intensity",
+  "Recovery, Nutrition & Progress",
 ];
 
 const GRADE_OPTIONS: readonly { value: EvidenceGradeType; label: string }[] = [
@@ -70,7 +70,7 @@ export function GuidelineVariableForm({
     initialValues?.variableName ?? ""
   );
   const [hub, setHub] = useState<GuidelineHubType>(
-    initialValues?.hub ?? "Hypertrophy"
+    initialValues?.hub ?? "Program Design & Volume"
   );
   const [evidenceGrade, setEvidenceGrade] = useState<EvidenceGradeType>(
     initialValues?.evidenceGrade ?? "A"
@@ -348,7 +348,7 @@ export function GuidelineVariableForm({
             onChange={setAnchorStudyId}
             allowClear={true}
             disabled={submitting}
-            placeholder="None (optional) — search by title, journal, or year..."
+            placeholder="None (optional) — search by title, creator, or year..."
           />
         </div>
 

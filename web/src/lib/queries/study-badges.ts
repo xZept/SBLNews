@@ -1,32 +1,105 @@
 import type { BadgeProps } from "@/components/ui/badge";
 import type { PixelEmblemIcon } from "@/components/ui/pixel-emblem-tile";
-import type { StudyDesignType, StudySummary } from "@/lib/queries/projections";
+import type { GuidelineHubType, StudySummary } from "@/lib/queries/projections";
 
-const STUDY_DESIGN_LABELS: Record<StudyDesignType, string> = {
-  meta_analysis: "Meta-Analysis",
-  systematic_review: "Systematic Review",
-  rct: "RCT",
-  controlled_trial: "Controlled Trial",
-  cohort_observational: "Cohort / Obs.",
-  acute_crossover: "Acute Crossover",
-  animal_in_vitro: "Animal / In-Vitro",
-  review_commentary: "Review",
-};
+export type CreatorVideoBadgeKey =
+  | "has_research_anchor"
+  | "cites_meta_analysis"
+  | "cites_human_rct"
+  | "is_trained_population";
 
-export function formatStudyDesign(design: StudyDesignType): string {
-  return STUDY_DESIGN_LABELS[design] ?? design;
+export interface CreatorVideoBadge {
+  key: CreatorVideoBadgeKey;
+  label: string;
+  variant: NonNullable<BadgeProps["variant"]>;
+  bgClassName: string;
 }
 
-export function getStudyDesignBadgeVariant(
-  design: StudyDesignType
-): BadgeProps["variant"] {
-  if (design === "meta_analysis" || design === "systematic_review") {
-    return "meta";
+const CREATOR_VIDEO_BADGE_DEFINITIONS: ReadonlyArray<{
+  key: CreatorVideoBadgeKey;
+  label: string;
+  variant: NonNullable<BadgeProps["variant"]>;
+  bgClassName: string;
+}> = [
+  {
+    key: "has_research_anchor",
+    label: "Research Anchored",
+    variant: "fulltext",
+    bgClassName: "bg-badge-fulltext",
+  },
+  {
+    key: "cites_meta_analysis",
+    label: "Cites Meta-Analysis",
+    variant: "meta",
+    bgClassName: "bg-badge-meta",
+  },
+  {
+    key: "cites_human_rct",
+    label: "Cites Human RCT",
+    variant: "rct",
+    bgClassName: "bg-badge-rct",
+  },
+  {
+    key: "is_trained_population",
+    label: "Trained Focus",
+    variant: "trained",
+    bgClassName: "bg-badge-trained",
+  },
+];
+
+/**
+ * Maps creator-video boolean evidence attributes to Principle III pastel badge
+ * tokens (`#BBF7D0`, `#A7F3D0`, `#BAE6FD`, `#FDE68A`).
+ */
+export function getCreatorVideoBadges(
+  study: Pick<
+    StudySummary,
+    | "has_research_anchor"
+    | "cites_meta_analysis"
+    | "cites_human_rct"
+    | "is_trained_population"
+  >
+): CreatorVideoBadge[] {
+  return CREATOR_VIDEO_BADGE_DEFINITIONS.filter((def) => Boolean(study[def.key]));
+}
+
+const HUB_BADGE_VARIANTS: Record<
+  GuidelineHubType,
+  NonNullable<BadgeProps["variant"]>
+> = {
+  "Program Design & Volume": "rct",
+  "Execution, Selection & Intensity": "abstract",
+  "Recovery, Nutrition & Progress": "meta",
+};
+
+const HUB_SHORT_LABELS: Record<GuidelineHubType, string> = {
+  "Program Design & Volume": "Program Design & Volume",
+  "Execution, Selection & Intensity": "Execution & Intensity",
+  "Recovery, Nutrition & Progress": "Recovery & Nutrition",
+};
+
+export function formatGuidelineHub(
+  hub: GuidelineHubType,
+  compact = false
+): string {
+  if (compact) {
+    return HUB_SHORT_LABELS[hub] ?? hub;
   }
-  if (design === "rct" || design === "controlled_trial") {
-    return "rct";
-  }
-  return "default";
+  return hub;
+}
+
+export function getHubBadgeVariant(
+  hub: GuidelineHubType
+): NonNullable<BadgeProps["variant"]> {
+  return HUB_BADGE_VARIANTS[hub] ?? "default";
+}
+
+export function formatGuidelineSlug(slug: string): string {
+  return slug
+    .split("-")
+    .filter((part) => part.length > 0)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
 export interface StudyEmblemConfig {
@@ -35,55 +108,71 @@ export interface StudyEmblemConfig {
   label: string;
 }
 
+/**
+ * Selects the pixel-art emblem tile and Principle III pastel background token
+ * for a creator-video feed or detail card.
+ */
 export function getStudyEmblemConfig(
   study: Pick<
     StudySummary,
-    "study_design" | "duration_weeks" | "is_trained_population"
+    | "primary_hub"
+    | "has_research_anchor"
+    | "cites_meta_analysis"
+    | "cites_human_rct"
+    | "is_trained_population"
   >
 ): StudyEmblemConfig {
-  const label = formatStudyDesign(study.study_design);
-
-  if (
-    study.study_design === "meta_analysis" ||
-    study.study_design === "systematic_review"
-  ) {
+  if (study.cites_meta_analysis) {
     return {
       bgClassName: "bg-badge-meta",
       icon: "scroll",
-      label,
+      label: "Cites Meta-Analysis",
     };
   }
 
-  if (study.study_design === "rct" && (study.duration_weeks ?? 0) >= 8) {
+  if (study.cites_human_rct) {
     return {
       bgClassName: "bg-badge-rct",
       icon: "flask",
-      label,
+      label: "Cites Human RCT",
     };
   }
 
-  if (study.is_trained_population === true) {
+  if (study.has_research_anchor) {
+    return {
+      bgClassName: "bg-badge-fulltext",
+      icon: "shield",
+      label: "Research Anchored",
+    };
+  }
+
+  if (study.is_trained_population) {
     return {
       bgClassName: "bg-badge-trained",
       icon: "barbell",
-      label,
+      label: "Trained Focus",
     };
   }
 
-  if (
-    study.study_design === "rct" ||
-    study.study_design === "controlled_trial"
-  ) {
+  if (study.primary_hub === "Execution, Selection & Intensity") {
     return {
-      bgClassName: "bg-badge-rct",
-      icon: "flask",
-      label,
+      bgClassName: "bg-badge-abstract",
+      icon: "lightning",
+      label: study.primary_hub,
+    };
+  }
+
+  if (study.primary_hub === "Recovery, Nutrition & Progress") {
+    return {
+      bgClassName: "bg-badge-meta",
+      icon: "recovery",
+      label: study.primary_hub,
     };
   }
 
   return {
-    bgClassName: "bg-badge-neutral",
-    icon: "document",
-    label,
+    bgClassName: "bg-badge-rct",
+    icon: "barbell",
+    label: study.primary_hub,
   };
 }

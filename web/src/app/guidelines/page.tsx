@@ -13,7 +13,7 @@ export const revalidate = 3600;
 export const metadata: Metadata = {
   title: "Living Evidence Matrix & Training Guidelines | SBL News",
   description:
-    "Practical resistance-training guidelines organized by core evidence hubs and indexed variables, graded and anchored to peer-reviewed meta-analyses.",
+    "19-variable resistance-training Living Evidence Matrix organized across 3 core hubs, grounded in curated creator-video syntheses and peer-reviewed research anchors.",
 };
 
 export default async function GuidelinesPage() {
@@ -32,10 +32,11 @@ export default async function GuidelinesPage() {
           </h1>
         </div>
         <p className="max-w-[70ch] text-sm leading-relaxed text-body">
-          Practical resistance-training recommendations synthesized from
-          peer-reviewed meta-analyses and long-term human trials. Automated
-          ingestion can flag Consensus Drift, but every published guideline
-          update requires manual administrator review.
+          19-variable Living Evidence Matrix organized across 3 core training
+          hubs, grounded in curated creator-video syntheses and optional
+          peer-reviewed DOI/PubMed anchors. Automated ingestion can flag
+          Consensus Drift, but every published guideline update requires manual
+          administrator review.
         </p>
         <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-xs text-ink">
           <Badge variant="meta">GRADE A · Meta-Analytic Consensus</Badge>

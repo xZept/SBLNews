@@ -35,11 +35,11 @@ import {
   updateGuidelineVariableAction,
 } from "../src/lib/actions/moderation";
 import {
-  AddSecondaryCommentarySchema,
   CreateGuidelineVariableSchema,
   DeleteGuidelineVariableSchema,
   ModerateStudySchema,
   ResolveConsensusDriftSchema,
+  SubmitCreatorVideoUrlSchema,
   UpdateGuidelineVariableSchema,
   mergePrimaryAnchorStudy,
   slugifyGuidelineVariableName,
@@ -56,14 +56,18 @@ describe("HybridSearchSchema", () => {
   it("applies defaults and strips empty form strings", () => {
     const parsed = HybridSearchSchema.parse({
       q: "  lengthened partials  ",
-      study_design: "",
-      min_duration_weeks: "",
-      trained_only: "",
+      hub: "",
+      guidelineSlug: "",
+      channelId: "",
+      researchAnchoredOnly: "",
+      trainedOnly: "",
     });
     expect(parsed.q).toBe("lengthened partials");
-    expect(parsed.study_design).toBeUndefined();
-    expect(parsed.min_duration_weeks).toBeUndefined();
-    expect(parsed.trained_only).toBeUndefined();
+    expect(parsed.hub).toBeUndefined();
+    expect(parsed.guidelineSlug).toBeUndefined();
+    expect(parsed.channelId).toBeUndefined();
+    expect(parsed.researchAnchoredOnly).toBeUndefined();
+    expect(parsed.trainedOnly).toBeUndefined();
     expect(parsed.limit).toBe(48);
     expect(parsed.page).toBe(1);
   });
@@ -85,21 +89,20 @@ describe("HybridSearchSchema", () => {
     );
   });
 
-  it("enforces min_duration_weeks (0-520) and limit (1-50) bounds", () => {
-    expect(
-      HybridSearchSchema.safeParse({ min_duration_weeks: -1 }).success
-    ).toBe(false);
-    expect(
-      HybridSearchSchema.safeParse({ min_duration_weeks: 521 }).success
-    ).toBe(false);
+  it("enforces hub enum, boolean filters, and limit (1-50) bounds", () => {
+    expect(HybridSearchSchema.safeParse({ hub: "Invalid Hub" }).success).toBe(
+      false
+    );
     expect(HybridSearchSchema.safeParse({ limit: 0 }).success).toBe(false);
     expect(HybridSearchSchema.safeParse({ limit: 51 }).success).toBe(false);
     expect(
       HybridSearchSchema.safeParse({
         q: "volume",
-        study_design: "meta_analysis",
-        min_duration_weeks: "8",
-        trained_only: "true",
+        hub: "Program Design & Volume",
+        guidelineSlug: "sets-per-session",
+        channelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
+        researchAnchoredOnly: "true",
+        trainedOnly: "true",
         limit: "10",
       }).success
     ).toBe(true);
@@ -148,26 +151,73 @@ describe("Moderation schemas", () => {
     expect(validDismissal.success).toBe(true);
   });
 
-  it("validates AddSecondaryCommentarySchema URLs", () => {
+  it("validates SubmitCreatorVideoUrlSchema for watch, youtu.be, live URLs, rejects /shorts/, and validates optional researchAnchorUrls", () => {
     expect(
-      AddSecondaryCommentarySchema.safeParse({
-        studyId: VALID_UUID,
-        platform: "YouTube",
-        creatorName: "Stronger By Science",
-        title: "Volume Meta-Analysis Breakdown",
-        url: "not-a-url",
+      SubmitCreatorVideoUrlSchema.safeParse({
+        videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      }).success
+    ).toBe(true);
+
+    expect(
+      SubmitCreatorVideoUrlSchema.safeParse({
+        videoUrl: "https://youtu.be/dQw4w9WgXcQ",
+      }).success
+    ).toBe(true);
+
+    expect(
+      SubmitCreatorVideoUrlSchema.safeParse({
+        videoUrl: "https://www.youtube.com/live/dQw4w9WgXcQ",
+      }).success
+    ).toBe(true);
+
+    const shortsResult = SubmitCreatorVideoUrlSchema.safeParse({
+      videoUrl: "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+    });
+    expect(shortsResult.success).toBe(false);
+
+    expect(
+      SubmitCreatorVideoUrlSchema.safeParse({
+        videoUrl: "https://vimeo.com/12345678901",
       }).success
     ).toBe(false);
 
     expect(
-      AddSecondaryCommentarySchema.safeParse({
-        studyId: VALID_UUID,
-        platform: "YouTube",
-        creatorName: "Stronger By Science",
-        title: "Volume Meta-Analysis Breakdown",
-        url: "https://youtube.com/watch?v=abc123",
+      SubmitCreatorVideoUrlSchema.safeParse({
+        videoUrl: "https://www.youtube.com/watch?v=short",
+      }).success
+    ).toBe(false);
+
+    expect(
+      SubmitCreatorVideoUrlSchema.safeParse({
+        videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        researchAnchorUrls: [
+          "https://doi.org/10.1007/s40279-023-01888-z",
+          "https://pubmed.ncbi.nlm.nih.gov/37432550/",
+          "",
+        ],
       }).success
     ).toBe(true);
+
+    expect(
+      SubmitCreatorVideoUrlSchema.safeParse({
+        videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        researchAnchorUrls: ["https://example.com/not-a-doi"],
+      }).success
+    ).toBe(false);
+
+    expect(
+      SubmitCreatorVideoUrlSchema.safeParse({
+        videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        researchAnchorUrls: [
+          "https://doi.org/10.1000/1",
+          "https://doi.org/10.1000/2",
+          "https://doi.org/10.1000/3",
+          "https://doi.org/10.1000/4",
+          "https://doi.org/10.1000/5",
+          "https://doi.org/10.1000/6",
+        ],
+      }).success
+    ).toBe(false);
   });
 });
 
@@ -224,7 +274,7 @@ describe("slugifyGuidelineVariableName", () => {
 describe("CreateGuidelineVariableSchema", () => {
   const validBaseInput = {
     variableName: "Lengthened Partials",
-    hub: "Hypertrophy" as const,
+    hub: "Program Design & Volume" as const,
     evidenceGrade: "B" as const,
     practicalPrescription: "Bias exercises that challenge the stretched position.",
     consensusSummary:
@@ -344,7 +394,7 @@ describe("CreateGuidelineVariableSchema", () => {
 describe("createGuidelineVariableAction", () => {
   const validInput = {
     variableName: "Range of Motion (Full)",
-    hub: "Hypertrophy" as const,
+    hub: "Program Design & Volume" as const,
     evidenceGrade: "A" as const,
     practicalPrescription: "Train through a full range of motion on most lifts.",
     consensusSummary:
@@ -488,7 +538,7 @@ describe("createGuidelineVariableAction", () => {
     const inserted = insertedPayloads[0];
     expect(inserted).toMatchObject({
       slug: "range-of-motion-full",
-      hub: "Hypertrophy",
+      hub: "Program Design & Volume",
       variable_name: "Range of Motion (Full)",
       display_order: 8,
       evidence_grade: "A",
@@ -548,7 +598,7 @@ describe("UpdateGuidelineVariableSchema", () => {
   const validUpdateInput = {
     guidelineId: VALID_UUID,
     variableName: "Lengthened Partials",
-    hub: "Hypertrophy" as const,
+    hub: "Program Design & Volume" as const,
     evidenceGrade: "B" as const,
     practicalPrescription: "Bias exercises that challenge the stretched position.",
     consensusSummary:
@@ -679,7 +729,7 @@ describe("updateGuidelineVariableAction", () => {
   const validUpdate = {
     guidelineId: VALID_UUID,
     variableName: "Weekly Set Volume (Updated)",
-    hub: "Hypertrophy" as const,
+    hub: "Program Design & Volume" as const,
     evidenceGrade: "A" as const,
     practicalPrescription: "Perform 12-20 hard sets per muscle group per week.",
     consensusSummary:

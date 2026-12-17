@@ -1,8 +1,128 @@
 import { z } from "zod";
 
+export const GUIDELINE_HUB_VALUES = [
+  "Program Design & Volume",
+  "Execution, Selection & Intensity",
+  "Recovery, Nutrition & Progress",
+] as const;
+
+export const ResearchAnchorInputSchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(2, "Anchor label must be at least 2 characters")
+    .max(160, "Anchor label cannot exceed 160 characters"),
+  url: z.string().trim().url("Anchor URL must be a valid URL"),
+  doi: z.string().trim().max(160).nullable().optional(),
+  pubmed_id: z.string().trim().max(32).nullable().optional(),
+});
+
+const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const DOI_URL_RE =
+  /^https?:\/\/(?:dx\.)?doi\.org\/10\.\d{4,9}\/[^\s]+$/i;
+const PUBMED_URL_RE =
+  /^https?:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/\d{5,10}\/?(?:\?.*)?$/i;
+
+/**
+ * Extracts an 11-character YouTube video ID from long-form watch, share, or
+ * live URLs while explicitly rejecting YouTube Shorts (`/shorts/`).
+ */
+export function parseYouTubeVideoId(
+  rawUrl: string
+): { videoId: string } | { error: string } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { error: "Please enter a YouTube video URL." };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { error: "Please enter a valid YouTube URL." };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname;
+
+  if (pathname.toLowerCase().includes("/shorts/")) {
+    return {
+      error:
+        "YouTube Shorts (/shorts/) are not supported. Please submit a long-form YouTube video URL.",
+    };
+  }
+
+  let candidateId: string | null = null;
+
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    const seg = pathname.split("/").filter(Boolean)[0] ?? "";
+    candidateId = seg;
+  } else if (
+    host === "youtube.com" ||
+    host === "www.youtube.com" ||
+    host === "m.youtube.com"
+  ) {
+    if (pathname === "/watch" || pathname === "/watch/") {
+      candidateId = parsed.searchParams.get("v");
+    } else if (pathname.startsWith("/live/")) {
+      candidateId = pathname.split("/").filter(Boolean)[1] ?? null;
+    } else if (pathname.startsWith("/embed/")) {
+      candidateId = pathname.split("/").filter(Boolean)[1] ?? null;
+    }
+  } else {
+    return {
+      error: "URL must be from youtube.com or youtu.be.",
+    };
+  }
+
+  if (!candidateId || !YOUTUBE_VIDEO_ID_RE.test(candidateId)) {
+    return {
+      error:
+        "Could not extract a valid 11-character YouTube video ID from that URL.",
+    };
+  }
+
+  return { videoId: candidateId };
+}
+
+export function isValidResearchAnchorUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  return DOI_URL_RE.test(trimmed) || PUBMED_URL_RE.test(trimmed);
+}
+
+export const SubmitCreatorVideoUrlSchema = z.object({
+  videoUrl: z
+    .string()
+    .trim()
+    .min(10, "Please enter a YouTube video URL.")
+    .max(500, "Video URL is too long.")
+    .superRefine((val, ctx) => {
+      const parsed = parseYouTubeVideoId(val);
+      if ("error" in parsed) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: parsed.error,
+        });
+      }
+    }),
+  researchAnchorUrls: z
+    .array(
+      z
+        .string()
+        .trim()
+        .refine(
+          (val) => val.length === 0 || isValidResearchAnchorUrl(val),
+          "Research anchor URLs must be valid doi.org or pubmed.ncbi.nlm.nih.gov links."
+        )
+    )
+    .max(5, "You can attach at most 5 research anchor URLs.")
+    .optional(),
+});
+
 export const ModerateStudySchema = z.object({
   studyId: z.string().uuid("Invalid study ID"),
   decision: z.enum(["published", "rejected"]),
+  researchAnchors: z.array(ResearchAnchorInputSchema).max(10).optional(),
 });
 
 export const ResolveConsensusDriftSchema = z
@@ -27,6 +147,7 @@ export const ResolveConsensusDriftSchema = z
       .min(3, "Practical prescription must be at least 3 characters")
       .max(500, "Practical prescription cannot exceed 500 characters")
       .optional(),
+    researchAnchors: z.array(ResearchAnchorInputSchema).max(10).optional(),
   })
   .refine(
     (data) =>
@@ -37,22 +158,6 @@ export const ResolveConsensusDriftSchema = z
         "Approving a Consensus Drift alert requires an updated consensus summary and evidence grade.",
     }
   );
-
-export const AddSecondaryCommentarySchema = z.object({
-  studyId: z.string().uuid("Invalid study ID"),
-  platform: z.enum(["YouTube", "Podcast", "Article", "Social"]),
-  creatorName: z
-    .string()
-    .trim()
-    .min(2, "Creator name must be at least 2 characters")
-    .max(120, "Creator name cannot exceed 120 characters"),
-  title: z
-    .string()
-    .trim()
-    .min(3, "Title must be at least 3 characters")
-    .max(200, "Title cannot exceed 200 characters"),
-  url: z.string().url("Must be a valid URL"),
-});
 
 const GUIDELINE_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -87,7 +192,7 @@ export const CreateGuidelineVariableSchema = z.object({
           "Variable name must contain at least 2 alphanumeric characters to form a valid slug",
       }
     ),
-  hub: z.enum(["Hypertrophy", "Maximal Strength", "Recovery & Nutrition"]),
+  hub: z.enum(GUIDELINE_HUB_VALUES),
   evidenceGrade: z.enum(["A", "B", "C", "D"]),
   practicalPrescription: z
     .string()
@@ -137,7 +242,7 @@ export const UpdateGuidelineVariableSchema = z.object({
     .trim()
     .min(3, "Variable name must be at least 3 characters")
     .max(80, "Variable name cannot exceed 80 characters"),
-  hub: z.enum(["Hypertrophy", "Maximal Strength", "Recovery & Nutrition"]),
+  hub: z.enum(GUIDELINE_HUB_VALUES),
   evidenceGrade: z.enum(["A", "B", "C", "D"]),
   practicalPrescription: z
     .string()
@@ -169,12 +274,13 @@ export const DeleteGuidelineVariableSchema = z.object({
   guidelineId: z.string().uuid("Invalid guideline ID"),
 });
 
+export type ResearchAnchorInput = z.infer<typeof ResearchAnchorInputSchema>;
+export type SubmitCreatorVideoUrlInput = z.infer<
+  typeof SubmitCreatorVideoUrlSchema
+>;
 export type ModerateStudyInput = z.infer<typeof ModerateStudySchema>;
 export type ResolveConsensusDriftInput = z.infer<
   typeof ResolveConsensusDriftSchema
->;
-export type AddSecondaryCommentaryInput = z.infer<
-  typeof AddSecondaryCommentarySchema
 >;
 export type CreateGuidelineVariableInput = z.infer<
   typeof CreateGuidelineVariableSchema

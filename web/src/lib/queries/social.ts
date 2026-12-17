@@ -7,7 +7,7 @@ import {
   type FriendConnectionItem,
   type FriendshipStatusType,
   type ProfileFriendshipState,
-  type StudyDesignType,
+  type ProfileVideoCardSummary,
   type TopAuraUser,
 } from "@/lib/queries/projections";
 import {
@@ -313,24 +313,7 @@ interface RawDirectMessageRow {
   has_study_attachment: boolean;
   read_at: string | null;
   created_at: string;
-  study:
-    | {
-        id: string;
-        title: string;
-        journal: string;
-        publication_year: number;
-        study_design: StudyDesignType;
-        quality_score: number;
-      }
-    | {
-        id: string;
-        title: string;
-        journal: string;
-        publication_year: number;
-        study_design: StudyDesignType;
-        quality_score: number;
-      }[]
-    | null;
+  study: ProfileVideoCardSummary | ProfileVideoCardSummary[] | null;
 }
 
 /**

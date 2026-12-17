@@ -1,51 +1,87 @@
-import { ExternalLink, FileCheck2, FileWarning } from "@/components/ui/pixel-icons";
+import { ExternalLink } from "@/components/ui/pixel-icons";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { UpvoteButton } from "@/components/feed/upvote-button";
 import { StudyShareMenu } from "@/components/social/study-share-menu";
-import type { StudyDetail } from "@/lib/queries/projections";
+import { VideoEmbedPlayer } from "@/components/study/video-embed-player";
+import type { CreatorVideoDetail } from "@/lib/queries/projections";
 import {
-  formatStudyDesign,
-  getStudyDesignBadgeVariant,
+  formatGuidelineHub,
+  formatGuidelineSlug,
+  getCreatorVideoBadges,
+  getHubBadgeVariant,
 } from "@/lib/queries/study-badges";
 
 interface MetadataBreakdownProps {
-  study: StudyDetail;
+  study: CreatorVideoDetail;
   initialVoted: boolean;
+}
+
+function formatPublishedDate(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+    return trimmed.slice(0, 10);
+  }
+  return trimmed;
+}
+
+function formatDurationMinutes(seconds: number | null): string | null {
+  if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) {
+    return null;
+  }
+  const mins = Math.max(1, Math.round(seconds / 60));
+  return `${mins} min`;
+}
+
+function toSafeHttpUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall through to safe fallback
+  }
+  return "#";
 }
 
 export function MetadataBreakdown({
   study,
   initialVoted,
 }: MetadataBreakdownProps) {
-  const designVariant = getStudyDesignBadgeVariant(study.study_design);
-  const isFullText = study.inspection_depth === "Full-Text";
+  const hubVariant = getHubBadgeVariant(study.primary_hub);
+  const evidenceBadges = getCreatorVideoBadges(study);
+  const durationLabel = formatDurationMinutes(study.duration_seconds);
+  const safeChannelUrl = toSafeHttpUrl(study.channel_url);
+  const safePrimaryUrl = toSafeHttpUrl(study.primary_url);
 
   return (
     <Card variant="dialog" className="p-5 sm:p-6">
       <div className="mb-3 border-b border-divider pb-2">
         <span className="font-pixel text-[10px] font-bold uppercase tracking-wider text-muted">
-          STUDY DOSSIER • EVIDENCE RECORD
+          CREATOR VIDEO DOSSIER • EVIDENCE RECORD
         </span>
       </div>
+
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted">
-            <span className="font-semibold text-ink">{study.journal}</span>
+            <a
+              href={safeChannelUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-ink hover:text-accent hover:underline"
+            >
+              {study.creator_name}
+            </a>
             <span aria-hidden="true">•</span>
             <span>{study.publication_year}</span>
             <span aria-hidden="true">•</span>
-            <span>Published {study.published_at}</span>
-            {study.doi && (
+            <span>Published {formatPublishedDate(study.published_at)}</span>
+            {durationLabel && (
               <>
                 <span aria-hidden="true">•</span>
-                <span>DOI: {study.doi}</span>
-              </>
-            )}
-            {study.pubmed_id && (
-              <>
-                <span aria-hidden="true">•</span>
-                <span>PMID: {study.pubmed_id}</span>
+                <span>{durationLabel}</span>
               </>
             )}
           </div>
@@ -55,21 +91,19 @@ export function MetadataBreakdown({
           </h1>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Badge variant={designVariant}>
-              {formatStudyDesign(study.study_design)}
+            <Badge variant={hubVariant}>
+              {formatGuidelineHub(study.primary_hub)}
             </Badge>
-            <Badge variant={isFullText ? "fulltext" : "abstract"}>
-              {isFullText ? (
-                <FileCheck2 className="h-3.5 w-3.5" />
-              ) : (
-                <FileWarning className="h-3.5 w-3.5" />
-              )}
-              <span>{study.inspection_depth}</span>
-            </Badge>
-            {study.is_trained_population && (
-              <Badge variant="trained">Trained Lifters</Badge>
-            )}
-            <Badge variant="default">Score {study.quality_score}/100</Badge>
+            {evidenceBadges.map((badge) => (
+              <Badge key={badge.key} variant={badge.variant}>
+                {badge.label}
+              </Badge>
+            ))}
+            {study.matched_guideline_slugs.map((slug) => (
+              <Badge key={slug} variant="default">
+                {formatGuidelineSlug(slug)}
+              </Badge>
+            ))}
           </div>
         </div>
 
@@ -82,18 +116,15 @@ export function MetadataBreakdown({
         </div>
       </div>
 
-      {/* Transparency banner */}
-      <div
-        className={`mt-4 rounded-sm border-[1.5px] border-border px-3.5 py-2.5 text-xs text-accent-ink ${
-          isFullText ? "bg-badge-fulltext" : "bg-badge-abstract"
-        }`}
-      >
-        <span className="font-mono font-bold uppercase">
-          {study.inspection_depth} Inspection:
-        </span>{" "}
-        {isFullText
-          ? "Metadata and limitations were extracted from the open-access full-text article."
-          : "Only the indexed abstract was available for extraction. Unreported sample sizes or durations remain null rather than inferred."}
+      {/* Official YouTube Privacy-Enhanced Embed Player */}
+      <div className="mt-5">
+        <VideoEmbedPlayer
+          youtubeVideoId={study.youtube_video_id}
+          title={study.title}
+          creatorName={study.creator_name}
+          channelUrl={study.channel_url}
+          primaryUrl={study.primary_url}
+        />
       </div>
 
       {/* Summary Takeaway */}
@@ -106,46 +137,84 @@ export function MetadataBreakdown({
         </p>
       </div>
 
-      {/* Structured Metadata Grid */}
-      <dl className="mt-6 grid grid-cols-1 gap-3 border-t border-divider pt-5 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-sm border border-divider bg-canvas p-3">
-          <dt className="font-mono text-[11px] font-semibold uppercase text-muted">
-            Population
-          </dt>
-          <dd className="mt-1 text-sm font-semibold text-ink">
-            {study.population}
-          </dd>
-        </div>
+      {/* Structured Non-Verbatim Claims */}
+      {study.extracted_claims && study.extracted_claims.length > 0 && (
+        <section
+          aria-label="Extracted training claims"
+          className="mt-6 border-t border-divider pt-5"
+        >
+          <h2 className="font-display text-sm font-bold uppercase tracking-wide text-muted">
+            Structured Claims
+          </h2>
+          <ul className="mt-3 space-y-3">
+            {study.extracted_claims.map((item, idx) => (
+              <li
+                key={`${item.variable_slug}-${idx}`}
+                className="rounded-sm border border-divider bg-canvas p-3.5"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  {item.variable_slug && (
+                    <Badge variant="default">
+                      {formatGuidelineSlug(item.variable_slug)}
+                    </Badge>
+                  )}
+                </div>
+                <p className="mt-2 max-w-[70ch] text-sm font-medium leading-relaxed text-ink">
+                  {item.claim}
+                </p>
+                {item.evidence_context && (
+                  <p className="mt-1.5 max-w-[70ch] font-mono text-xs text-muted">
+                    Context: {item.evidence_context}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-        <div className="rounded-sm border border-divider bg-canvas p-3">
-          <dt className="font-mono text-[11px] font-semibold uppercase text-muted">
-            Sample Size (n)
-          </dt>
-          <dd className="mt-1 font-mono text-sm font-bold text-ink">
-            {study.sample_size_n !== null ? study.sample_size_n : "Unreported"}
-          </dd>
-        </div>
-
-        <div className="rounded-sm border border-divider bg-canvas p-3">
-          <dt className="font-mono text-[11px] font-semibold uppercase text-muted">
-            Duration
-          </dt>
-          <dd className="mt-1 font-mono text-sm font-bold text-ink">
-            {study.duration_weeks !== null
-              ? `${study.duration_weeks} weeks`
-              : "Unreported / N/A"}
-          </dd>
-        </div>
-
-        <div className="rounded-sm border border-divider bg-canvas p-3">
-          <dt className="font-mono text-[11px] font-semibold uppercase text-muted">
-            Primary Outcome
-          </dt>
-          <dd className="mt-1 text-sm font-semibold text-ink">
-            {study.primary_outcome}
-          </dd>
-        </div>
-      </dl>
+      {/* Optional Peer-Reviewed Research Anchors */}
+      {study.research_anchors && study.research_anchors.length > 0 && (
+        <section
+          aria-label="Research anchors"
+          className="mt-6 border-t border-divider pt-5"
+        >
+          <h2 className="font-display text-sm font-bold uppercase tracking-wide text-muted">
+            Research Anchors (DOI / PubMed)
+          </h2>
+          <ul className="mt-3 space-y-2.5">
+            {study.research_anchors.map((anchor, idx) => {
+              const safeAnchorUrl = toSafeHttpUrl(anchor.url);
+              return (
+                <li
+                  key={`${anchor.url}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-divider bg-canvas px-3.5 py-2.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <a
+                      href={safeAnchorUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 font-sans text-sm font-semibold text-ink hover:text-accent hover:underline"
+                    >
+                      <span>{anchor.label}</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    </a>
+                    {(anchor.doi || anchor.pubmed_id) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted">
+                        {anchor.doi && <span>DOI: {anchor.doi}</span>}
+                        {anchor.pubmed_id && (
+                          <span>PMID: {anchor.pubmed_id}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {/* Limitations */}
       {study.limitations && study.limitations.length > 0 && (
@@ -153,7 +222,7 @@ export function MetadataBreakdown({
           <h2 className="font-pixel text-[11px] font-bold uppercase tracking-wider text-accent-ink">
             Methodological Limitations
           </h2>
-          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-accent-ink max-w-[70ch]">
+          <ul className="mt-2 max-w-[70ch] list-disc space-y-1.5 pl-5 text-sm text-accent-ink">
             {study.limitations.map((item, idx) => (
               <li key={idx}>{item}</li>
             ))}
@@ -164,13 +233,13 @@ export function MetadataBreakdown({
       {/* Primary Source Action */}
       <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-divider pt-4">
         <a
-          href={study.primary_url}
+          href={safePrimaryUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-2 rounded-sm border-2 border-border bg-accent px-4 py-2 font-display text-sm font-bold text-accent-ink shadow-control transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
         >
           <ExternalLink className="h-4 w-4" />
-          <span>Read Primary Source (PubMed / DOI)</span>
+          <span>Watch on YouTube</span>
         </a>
 
         <StudyShareMenu study={study} variant="detail" />

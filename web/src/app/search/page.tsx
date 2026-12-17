@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { AlertTriangle, RotateCcw } from "@/components/ui/pixel-icons";
-import { BrandLogo } from "@/components/layout/brand-logo";
+import type { GuidelineFilterOption } from "@/components/feed/feed-filter-context";
 import { StudyCard } from "@/components/feed/study-card";
+import { BrandLogo } from "@/components/layout/brand-logo";
 import { AiSearchWorkspace } from "@/components/search/ai-search-workspace";
 import { ArcadePagination } from "@/components/ui/arcade-pagination";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +12,11 @@ import { getAiSearchConfig } from "@/lib/ai-search/config";
 import { getMyAiQuotaStatus } from "@/lib/ai-search/quota-and-cache";
 import { paginateItems, type PaginationHrefConfig } from "@/lib/pagination";
 import type { AiQuotaStatus } from "@/lib/queries/projections";
-import { searchStudiesHybrid } from "@/lib/queries/studies";
+import { getLivingGuidelines } from "@/lib/queries/guidelines";
+import {
+  fetchCuratedChannels,
+  searchStudiesHybrid,
+} from "@/lib/queries/studies";
 import { createClient } from "@/lib/supabase/server";
 import { AI_QUERY_MAX_LENGTH } from "@/lib/validations/ai-search";
 import { HybridSearchSchema } from "@/lib/validations/search";
@@ -30,9 +35,15 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const raw = await searchParams;
 
   const rawQ = pickFirst(raw.q) ?? "";
-  const rawStudyDesign = pickFirst(raw.study_design);
-  const rawMinDuration = pickFirst(raw.min_duration_weeks);
-  const rawTrainedOnly = pickFirst(raw.trained_only);
+  const rawHub = pickFirst(raw.hub);
+  const rawGuidelineSlug =
+    pickFirst(raw.guideline_slug) ?? pickFirst(raw.guidelineSlug);
+  const rawChannelId = pickFirst(raw.channel_id) ?? pickFirst(raw.channelId);
+  const rawResearchAnchoredOnly =
+    pickFirst(raw.research_anchored_only) ??
+    pickFirst(raw.researchAnchoredOnly);
+  const rawTrainedOnly =
+    pickFirst(raw.trained_only) ?? pickFirst(raw.trainedOnly);
   const rawLimit = pickFirst(raw.limit);
   const rawPage = pickFirst(raw.page);
   const rawAi = pickFirst(raw.ai);
@@ -40,9 +51,11 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
   const parsed = HybridSearchSchema.safeParse({
     q: rawQ,
-    study_design: rawStudyDesign,
-    min_duration_weeks: rawMinDuration,
-    trained_only: rawTrainedOnly,
+    hub: rawHub,
+    guidelineSlug: rawGuidelineSlug,
+    channelId: rawChannelId,
+    researchAnchoredOnly: rawResearchAnchoredOnly,
+    trainedOnly: rawTrainedOnly,
     limit: rawLimit,
     page: rawPage,
   });
@@ -58,9 +71,20 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     ? parsed.data
     : { q: rawQ.slice(0, AI_QUERY_MAX_LENGTH), limit: 48, page: 1 };
 
-  const { results, usedSemantic } = parsed.success
-    ? await searchStudiesHybrid(params)
-    : { results: [], usedSemantic: false };
+  const [searchResponse, channels, guidelines] = await Promise.all([
+    parsed.success
+      ? searchStudiesHybrid(params)
+      : Promise.resolve({ results: [], usedSemantic: false }),
+    fetchCuratedChannels(),
+    getLivingGuidelines(),
+  ]);
+
+  const { results, usedSemantic } = searchResponse;
+  const guidelineOptions: GuidelineFilterOption[] = guidelines.map((g) => ({
+    slug: g.slug,
+    variable_name: g.variable_name,
+    hub: g.hub,
+  }));
 
   const paginated = paginateItems(results, rawPage);
 
@@ -68,12 +92,11 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     pathname: "/search",
     query: {
       q: params.q || undefined,
-      study_design: params.study_design || undefined,
-      min_duration_weeks:
-        params.min_duration_weeks !== undefined
-          ? String(params.min_duration_weeks)
-          : undefined,
-      trained_only: params.trained_only ? "true" : undefined,
+      hub: params.hub || undefined,
+      guideline_slug: params.guidelineSlug || undefined,
+      channel_id: params.channelId || undefined,
+      research_anchored_only: params.researchAnchoredOnly ? "true" : undefined,
+      trained_only: params.trainedOnly ? "true" : undefined,
     },
   };
 
@@ -116,9 +139,11 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const hasActiveFilters = Boolean(
     !parsed.success ||
       params.q ||
-      params.study_design ||
-      params.min_duration_weeks !== undefined ||
-      params.trained_only
+      params.hub ||
+      params.guidelineSlug ||
+      params.channelId ||
+      params.researchAnchoredOnly ||
+      params.trainedOnly
   );
 
   return (
@@ -126,7 +151,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       <header className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-pixel text-xl font-bold uppercase tracking-wider text-ink sm:text-2xl">
-            HYBRID LITERATURE SEARCH
+            HYBRID CREATOR VIDEO SEARCH
           </h1>
           <Badge variant="accent">Keyword + pgvector</Badge>
         </div>
@@ -134,17 +159,21 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
       <AiSearchWorkspace
         initialQuery={params.q ?? rawQ}
-        initialStudyDesign={params.study_design ?? ""}
-        initialMinDurationWeeks={params.min_duration_weeks}
-        initialTrainedOnly={Boolean(params.trained_only)}
+        initialHub={params.hub ?? ""}
+        initialGuidelineSlug={params.guidelineSlug ?? ""}
+        initialChannelId={params.channelId ?? ""}
+        initialResearchAnchoredOnly={Boolean(params.researchAnchoredOnly)}
+        initialTrainedOnly={Boolean(params.trainedOnly)}
         initialAiActive={initialAiActive}
         initialQuota={initialQuota}
         hasActiveFilters={hasActiveFilters}
+        channels={channels}
+        guidelines={guidelineOptions}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-border pb-2">
         <p className="font-mono text-xs font-semibold text-ink">
-          {results.length} {results.length === 1 ? "study" : "studies"} found
+          {results.length} {results.length === 1 ? "video" : "videos"} found
         </p>
         <div className="flex items-center gap-2">
           {params.q && (
@@ -195,11 +224,11 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             <BrandLogo size="md" />
           </div>
           <h2 className="font-pixel text-base font-bold uppercase tracking-wider text-ink">
-            No matching studies found
+            No matching creator videos found
           </h2>
           <p className="mx-auto mt-2 max-w-[65ch] text-sm text-body">
-            Try broadening your search terms or clearing the deterministic
-            study design, minimum duration, or trained-lifter filters.
+            Try broadening your search terms or clearing the deterministic hub,
+            variable, channel, research-anchored, or trained-focus filters.
           </p>
           {hasActiveFilters && (
             <div className="mt-4">

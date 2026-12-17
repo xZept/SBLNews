@@ -23,7 +23,7 @@ const UNAUTHORIZED_MESSAGE =
   "Sign in with Google or GitHub to use Ask AI literature synthesis.";
 
 const NO_MATCHING_STUDIES_MESSAGE =
-  "No matching peer-reviewed studies were found in SBL News for this question and filter combination. Try broadening your query or clearing study-design, duration, or trained-lifter filters.";
+  "No matching creator videos were found in SBL News for this question and filter combination. Try broadening your query or clearing hub, variable, channel, research-anchored, or trained-focus filters.";
 
 function formatSseEvent(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;

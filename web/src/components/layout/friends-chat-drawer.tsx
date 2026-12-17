@@ -43,8 +43,8 @@ import type {
   SocialSearchResultItem,
 } from "@/lib/queries/social";
 import {
-  formatStudyDesign,
-  getStudyDesignBadgeVariant,
+  formatGuidelineHub,
+  getHubBadgeVariant,
 } from "@/lib/queries/study-badges";
 import { cn } from "@/lib/utils";
 import {
@@ -848,7 +848,7 @@ export function FriendsChatDrawer() {
                                 >
                                   <div className="flex items-center justify-between gap-1 font-mono text-[10px] text-muted">
                                     <span>
-                                      {msg.study.journal} &bull;{" "}
+                                      {msg.study.creator_name} &bull;{" "}
                                       {msg.study.publication_year}
                                     </span>
                                     <ArrowUpRight className="h-3 w-3 shrink-0" />
@@ -858,14 +858,14 @@ export function FriendsChatDrawer() {
                                   </p>
                                   <div className="mt-1.5 flex flex-wrap gap-1">
                                     <Badge
-                                      variant={getStudyDesignBadgeVariant(
-                                        msg.study.study_design
+                                      variant={getHubBadgeVariant(
+                                        msg.study.primary_hub
                                       )}
                                     >
-                                      {formatStudyDesign(msg.study.study_design)}
-                                    </Badge>
-                                    <Badge variant="muted">
-                                      Score {msg.study.quality_score}
+                                      {formatGuidelineHub(
+                                        msg.study.primary_hub,
+                                        true
+                                      )}
                                     </Badge>
                                   </div>
                                 </Link>

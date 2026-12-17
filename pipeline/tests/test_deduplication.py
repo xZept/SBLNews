@@ -1,53 +1,37 @@
 from datetime import date
 
-from src.deduplication import (
-    deduplicate_records,
-    normalize_doi,
-    normalize_openalex_id,
-    normalize_pubmed_id,
-)
-from src.models import RawLiteratureRecord
+from src.deduplication import deduplicate_creator_videos
+from src.models import RawCreatorVideoRecord
 
 
-def _record(**overrides) -> RawLiteratureRecord:
-    defaults = dict(
-        doi="10.1519/JSC.0000000000004812",
-        pubmed_id="39123456",
-        openalex_id="https://openalex.org/W4390000001",
-        title="Volume and Hypertrophy in Trained Lifters",
-        journal="JSCR",
-        publication_year=2025,
-        published_at=date(2025, 11, 10),
-        primary_url="https://pubmed.ncbi.nlm.nih.gov/39123456/",
-        abstract_text="A randomized controlled trial evaluating weekly volume in trained lifters.",
-        full_text_content=None,
-        inspection_depth="Abstract-Only",
-    )
+def _video(video_id: str, **overrides: object) -> RawCreatorVideoRecord:
+    defaults: dict[str, object] = {
+        "youtube_video_id": video_id,
+        "channel_id": "UCSoSg7Zhjsjl1-Vo7coevDA",
+        "creator_name": "Jeff Nippard",
+        "channel_url": "https://www.youtube.com/channel/UCSoSg7Zhjsjl1-Vo7coevDA",
+        "title": f"Video {video_id}",
+        "publication_year": 2026,
+        "published_at": date(2026, 12, 10),
+        "primary_url": f"https://www.youtube.com/watch?v={video_id}",
+        "video_embed_url": f"https://www.youtube-nocookie.com/embed/{video_id}",
+        "ingestion_source": "scheduled_rss",
+    }
     defaults.update(overrides)
-    return RawLiteratureRecord(**defaults)
+    return RawCreatorVideoRecord(**defaults)
 
 
-def test_canonical_id_normalization() -> None:
-    assert normalize_doi("https://doi.org/10.1519/JSC.001 ") == "10.1519/jsc.001"
-    assert normalize_doi("doi:10.1007/s40279-024-01") == "10.1007/s40279-024-01"
-    assert normalize_pubmed_id("PMID: 39123456 ") == "39123456"
-    assert normalize_openalex_id("https://openalex.org/W4390000001") == "W4390000001"
+def test_deduplicate_creator_videos_filters_existing_skipped_and_batch_dups() -> None:
+    v1_existing = _video("existing123")
+    v2_skipped = _video("skipped1234")
+    v3_unique = _video("unique12345")
+    v4_batch_dup = _video("unique12345")
+    v5_unique = _video("unique67890")
 
-
-def test_deduplicate_records_filters_batch_and_existing_ids() -> None:
-    r1 = _record(doi="https://doi.org/10.1519/JSC.001", pubmed_id="111", openalex_id="W1")
-    r2_dup_doi = _record(doi="10.1519/jsc.001", pubmed_id="222", openalex_id="W2")
-    r3_dup_pmid = _record(doi=None, pubmed_id="111", openalex_id="W3")
-    r4_existing_oa = _record(doi="10.9999/other", pubmed_id="999", openalex_id="W999")
-    r5_unique = _record(doi="10.1007/unique", pubmed_id="555", openalex_id="W555")
-
-    unique = deduplicate_records(
-        [r1, r2_dup_doi, r3_dup_pmid, r4_existing_oa, r5_unique],
-        existing_dois=set(),
-        existing_pmids=set(),
-        existing_openalex_ids={"W999"},
+    unique = deduplicate_creator_videos(
+        [v1_existing, v2_skipped, v3_unique, v4_batch_dup, v5_unique],
+        existing_video_ids={"existing123"},
+        recent_skipped_ids={"skipped1234"},
     )
 
-    assert len(unique) == 2
-    assert unique[0].pubmed_id == "111"
-    assert unique[1].pubmed_id == "555"
+    assert [v.youtube_video_id for v in unique] == ["unique12345", "unique67890"]

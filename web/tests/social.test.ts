@@ -32,7 +32,6 @@ const mockCreateClient = vi.fn();
 vi.mock("@/lib/queries/studies", () => ({
   getPublicStudyDetail: (...args: unknown[]) =>
     mockGetPublicStudyDetail(...args),
-  getSecondaryCommentaries: vi.fn(),
   getStudyComments: vi.fn(),
   getStudyDetail: vi.fn(),
 }));
@@ -49,12 +48,12 @@ const STUDY_ID = "11111111-1111-4111-8111-111111111111";
 
 const SAMPLE_STUDY: ShareableStudy = {
   id: STUDY_ID,
+  youtube_video_id: "dQw4w9WgXcQ",
   title: "Lengthened Partials vs Full ROM for Hypertrophy & Strength",
-  journal: "Sports Medicine",
+  creator_name: "Jeff Nippard",
   publication_year: 2025,
-  study_design: "meta_analysis",
-  inspection_depth: "Full-Text",
-  quality_score: 91,
+  published_at: "2025-06-15T12:00:00Z",
+  primary_hub: "Execution, Selection & Intensity",
   summary_takeaway:
     "Training at longer muscle lengths produced modestly greater hypertrophy in trained lifters.",
 };
@@ -66,11 +65,11 @@ describe("share-links helpers", () => {
     ).toBe(`https://sblnews.org/study/${STUDY_ID}`);
   });
 
-  it("formats SBL News citation with title, journal, year, design, depth, and canonical URL", () => {
+  it("formats SBL News citation with title, creator, year, hub, and canonical URL", () => {
     const citation = formatStudyCitation(SAMPLE_STUDY, "https://sblnews.org");
     expect(citation).toContain(`"${SAMPLE_STUDY.title}"`);
-    expect(citation).toContain("(Sports Medicine, 2025)");
-    expect(citation).toContain("[Meta-Analysis • Full-Text]");
+    expect(citation).toContain("(Jeff Nippard, 2025)");
+    expect(citation).toContain("[Execution, Selection & Intensity]");
     expect(citation).toContain("via SBL News");
     expect(citation).toContain(`https://sblnews.org/study/${STUDY_ID}`);
   });
@@ -80,8 +79,8 @@ describe("share-links helpers", () => {
       SAMPLE_STUDY,
       "https://sblnews.org"
     );
-    expect(markdown).toContain(`**${SAMPLE_STUDY.title}** (Sports Medicine, 2025)`);
-    expect(markdown).toContain("[Meta-Analysis • Full-Text • Score 91/100] via SBL News");
+    expect(markdown).toContain(`**${SAMPLE_STUDY.title}** (Jeff Nippard, 2025)`);
+    expect(markdown).toContain("[Execution, Selection & Intensity] via SBL News");
     expect(markdown).toContain(`https://sblnews.org/study/${STUDY_ID}`);
   });
 
@@ -158,9 +157,11 @@ describe("/study/[id] generateMetadata", () => {
     });
 
     expect(metadata.title).toBe(
-      `${SAMPLE_STUDY.title} (Sports Medicine, 2025) — SBL News`
+      `${SAMPLE_STUDY.title} (Jeff Nippard, 2025) — SBL News`
     );
-    expect(metadata.description).toContain("[Meta-Analysis • Full-Text • Score 91/100]");
+    expect(metadata.description).toContain(
+      "[Execution, Selection & Intensity • Jeff Nippard]"
+    );
     expect(metadata.description).toContain(SAMPLE_STUDY.summary_takeaway);
     expect(metadata.description).toContain("Science-Based Lifting News");
 
@@ -187,19 +188,19 @@ describe("/study/[id] generateMetadata", () => {
       params: Promise.resolve({ id: STUDY_ID }),
     });
     expect(missingMetadata).toEqual({
-      title: "Study Not Found — SBL News",
+      title: "Creator Video Not Found — SBL News",
     });
 
     mockGetPublicStudyDetail.mockResolvedValue({
       ...SAMPLE_STUDY,
-      publication_status: "pending_review",
+      publication_status: "pending",
     });
 
     const unpublishedMetadata = await generateMetadata({
       params: Promise.resolve({ id: STUDY_ID }),
     });
     expect(unpublishedMetadata).toEqual({
-      title: "Study Not Found — SBL News",
+      title: "Creator Video Not Found — SBL News",
     });
   });
 });

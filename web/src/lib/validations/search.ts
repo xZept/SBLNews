@@ -1,21 +1,41 @@
 import { z } from "zod";
 
-export const StudyDesignEnum = z.enum([
-  "meta_analysis",
-  "systematic_review",
-  "rct",
-  "controlled_trial",
-  "cohort_observational",
-  "acute_crossover",
-  "review_commentary",
+export const GuidelineHubEnum = z.enum([
+  "Program Design & Volume",
+  "Execution, Selection & Intensity",
+  "Recovery, Nutrition & Progress",
 ]);
 
 export const FeedTabEnum = z.enum(["daily", "weekly", "top"]);
 
+export const optionalTrimmedString = (maxLength = 120) =>
+  z.preprocess((val) => {
+    if (typeof val !== "string") return undefined;
+    const trimmed = val.trim();
+    if (trimmed.length === 0 || trimmed === "all") return undefined;
+    return trimmed;
+  }, z.string().max(maxLength).optional());
+
+export const optionalBooleanFilter = z.preprocess((val) => {
+  if (val === "" || val === null || val === undefined) return undefined;
+  if (val === true || val === "true" || val === "on" || val === "1") return true;
+  if (val === false || val === "false" || val === "0") return false;
+  return val;
+}, z.boolean().optional());
+
 export const FeedFilterSchema = z.object({
   tab: FeedTabEnum.default("daily"),
-  study_design: StudyDesignEnum.optional(),
-  trained_only: z.coerce.boolean().default(false),
+  hub: z.preprocess(
+    (val) =>
+      val === "" || val === null || val === undefined || val === "all"
+        ? undefined
+        : val,
+    GuidelineHubEnum.optional()
+  ),
+  guidelineSlug: optionalTrimmedString(120),
+  channelId: optionalTrimmedString(120),
+  researchAnchoredOnly: z.coerce.boolean().default(false),
+  trainedOnly: z.coerce.boolean().default(false),
 });
 
 export type FeedTab = z.infer<typeof FeedTabEnum>;
@@ -32,23 +52,17 @@ export const HybridSearchSchema = z.object({
       `Query must be ${SEARCH_QUERY_MAX_LENGTH} characters or fewer`
     )
     .default(""),
-  study_design: z.preprocess(
-    (val) => (val === "" || val === null || val === undefined ? undefined : val),
-    StudyDesignEnum.optional()
+  hub: z.preprocess(
+    (val) =>
+      val === "" || val === null || val === undefined || val === "all"
+        ? undefined
+        : val,
+    GuidelineHubEnum.optional()
   ),
-  min_duration_weeks: z.preprocess(
-    (val) => (val === "" || val === null || val === undefined ? undefined : val),
-    z.coerce.number().int().min(0).max(520).optional()
-  ),
-  trained_only: z.preprocess(
-    (val) => {
-      if (val === "" || val === null || val === undefined) return undefined;
-      if (val === true || val === "true" || val === "on" || val === "1") return true;
-      if (val === false || val === "false" || val === "0") return false;
-      return val;
-    },
-    z.boolean().optional()
-  ),
+  guidelineSlug: optionalTrimmedString(120),
+  channelId: optionalTrimmedString(120),
+  researchAnchoredOnly: optionalBooleanFilter,
+  trainedOnly: optionalBooleanFilter,
   limit: z.preprocess(
     (val) => (val === "" || val === null || val === undefined ? undefined : val),
     z.coerce.number().int().min(1).max(50).default(48)

@@ -12,8 +12,8 @@ import {
   type ProfileRecentViewItem,
   type ProfileSocialContext,
   type ProfileUpvotedStudyItem,
+  type ProfileVideoCardSummary,
   type PublicProfile,
-  type StudyDesignType,
 } from "@/lib/queries/projections";
 import {
   PROFILE_PAGE_SIZE,
@@ -125,24 +125,7 @@ export async function getPublicProfileById(
 interface RawVoteRow {
   study_id: string;
   created_at: string;
-  study:
-    | {
-        id: string;
-        title: string;
-        journal: string;
-        publication_year: number;
-        study_design: StudyDesignType;
-        quality_score: number;
-      }
-    | {
-        id: string;
-        title: string;
-        journal: string;
-        publication_year: number;
-        study_design: StudyDesignType;
-        quality_score: number;
-      }[]
-    | null;
+  study: ProfileVideoCardSummary | ProfileVideoCardSummary[] | null;
 }
 
 /**
@@ -279,24 +262,7 @@ export async function getProfileSocialContext(
 interface RawRecentViewRow {
   study_id: string;
   viewed_at: string;
-  study:
-    | {
-        id: string;
-        title: string;
-        journal: string;
-        publication_year: number;
-        study_design: StudyDesignType;
-        quality_score: number;
-      }
-    | {
-        id: string;
-        title: string;
-        journal: string;
-        publication_year: number;
-        study_design: StudyDesignType;
-        quality_score: number;
-      }[]
-    | null;
+  study: ProfileVideoCardSummary | ProfileVideoCardSummary[] | null;
 }
 
 /**
@@ -350,18 +316,8 @@ interface RawCommentRow {
   body: string;
   created_at: string;
   study:
-    | {
-        id: string;
-        title: string;
-        journal: string;
-        publication_year: number;
-      }
-    | {
-        id: string;
-        title: string;
-        journal: string;
-        publication_year: number;
-      }[]
+    | ProfileCommentHistoryItem["study"]
+    | ProfileCommentHistoryItem["study"][]
     | null;
 }
 

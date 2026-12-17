@@ -18,12 +18,12 @@ import type {
   ProfileCommentHistoryItem,
   ProfileRecentViewItem,
   ProfileUpvotedStudyItem,
-  StudyDesignType,
+  ProfileVideoCardSummary,
 } from "@/lib/queries/projections";
 import type { CommentHistoryPageCursor } from "@/lib/queries/profile";
 import {
-  formatStudyDesign,
-  getStudyDesignBadgeVariant,
+  formatGuidelineHub,
+  getHubBadgeVariant,
 } from "@/lib/queries/study-badges";
 import type { UpvotedStudiesCursor } from "@/lib/validations/profile";
 
@@ -62,19 +62,16 @@ function StudyActivityCard({
   studyId: string;
   timestampLabel: string;
   timestampIso: string;
-  study: {
-    title: string;
-    journal: string;
-    publication_year: number;
-    study_design: StudyDesignType;
-    quality_score: number;
-  };
+  study: Pick<
+    ProfileVideoCardSummary,
+    "title" | "creator_name" | "publication_year" | "primary_hub"
+  >;
 }) {
   return (
     <article className="border-b border-divider bg-surface px-4 py-4 last:border-b-0">
       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-muted">
         <span>
-          {study.journal} &bull; {study.publication_year}
+          {study.creator_name} &bull; {study.publication_year}
         </span>
         <time dateTime={timestampIso}>
           {timestampLabel} {formatActivityDate(timestampIso)}
@@ -90,10 +87,9 @@ function StudyActivityCard({
         </Link>
       </h3>
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <Badge variant={getStudyDesignBadgeVariant(study.study_design)}>
-          {formatStudyDesign(study.study_design)}
+        <Badge variant={getHubBadgeVariant(study.primary_hub)}>
+          {formatGuidelineHub(study.primary_hub, true)}
         </Badge>
-        <Badge variant="muted">Score {study.quality_score}</Badge>
       </div>
     </article>
   );
@@ -232,7 +228,7 @@ export function ProfileActivityLists({
             >
               <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-muted">
                 <span>
-                  {item.study.journal} &bull; {item.study.publication_year}
+                  {item.study.creator_name} &bull; {item.study.publication_year}
                 </span>
                 <time dateTime={item.created_at}>
                   {formatActivityDate(item.created_at)}

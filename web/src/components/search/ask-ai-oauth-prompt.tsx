@@ -8,10 +8,14 @@ import { createClient } from "@/lib/supabase/client";
 interface AskAiOAuthPromptProps {
   /** Optional query text to preserve in the post-login /search?ai=1&q=... destination. */
   query?: string;
-  /** Optional active study_design filter to preserve in the return URL. */
-  studyDesign?: string;
-  /** Optional min_duration_weeks filter to preserve in the return URL. */
-  minDurationWeeks?: string | number;
+  /** Optional active hub filter to preserve in the return URL. */
+  hub?: string;
+  /** Optional active guideline_slug filter to preserve in the return URL. */
+  guidelineSlug?: string;
+  /** Optional active channel_id filter to preserve in the return URL. */
+  channelId?: string;
+  /** Optional research_anchored_only filter to preserve in the return URL. */
+  researchAnchoredOnly?: boolean;
   /** Optional trained_only filter to preserve in the return URL. */
   trainedOnly?: boolean;
   /** Optional callback to dismiss the inline prompt. */
@@ -20,8 +24,10 @@ interface AskAiOAuthPromptProps {
 
 export interface SearchPathParams {
   query?: string;
-  studyDesign?: string;
-  minDurationWeeks?: string | number;
+  hub?: string;
+  guidelineSlug?: string;
+  channelId?: string;
+  researchAnchoredOnly?: boolean;
   trainedOnly?: boolean;
 }
 
@@ -37,17 +43,17 @@ function buildSearchParams(
   if (trimmedQ) {
     sp.set("q", trimmedQ);
   }
-  if (params.studyDesign && params.studyDesign !== "all") {
-    sp.set("study_design", params.studyDesign);
+  if (params.hub && params.hub !== "all") {
+    sp.set("hub", params.hub);
   }
-  if (params.minDurationWeeks !== undefined && params.minDurationWeeks !== "") {
-    const parsedWeeks =
-      typeof params.minDurationWeeks === "number"
-        ? params.minDurationWeeks
-        : Number.parseInt(params.minDurationWeeks, 10);
-    if (Number.isFinite(parsedWeeks) && parsedWeeks >= 0) {
-      sp.set("min_duration_weeks", String(parsedWeeks));
-    }
+  if (params.guidelineSlug && params.guidelineSlug !== "all") {
+    sp.set("guideline_slug", params.guidelineSlug);
+  }
+  if (params.channelId && params.channelId !== "all") {
+    sp.set("channel_id", params.channelId);
+  }
+  if (params.researchAnchoredOnly) {
+    sp.set("research_anchored_only", "true");
   }
   if (params.trainedOnly) {
     sp.set("trained_only", "true");
@@ -68,8 +74,10 @@ export function buildAskAiReturnPath(params: SearchPathParams): string {
 
 export function AskAiOAuthPrompt({
   query,
-  studyDesign,
-  minDurationWeeks,
+  hub,
+  guidelineSlug,
+  channelId,
+  researchAnchoredOnly,
   trainedOnly,
   onDismiss,
 }: AskAiOAuthPromptProps) {
@@ -83,8 +91,10 @@ export function AskAiOAuthPrompt({
       const supabase = createClient();
       const nextPath = buildAskAiReturnPath({
         query,
-        studyDesign,
-        minDurationWeeks,
+        hub,
+        guidelineSlug,
+        channelId,
+        researchAnchoredOnly,
         trainedOnly,
       });
       const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(
@@ -102,7 +112,7 @@ export function AskAiOAuthPrompt({
   return (
     <div
       role="region"
-      aria-label="Sign in for Ask AI literature synthesis"
+      aria-label="Sign in for Ask AI synthesis"
       className="rpg-dialog-frame rounded-sm border-2 border-hud-border bg-surface p-4"
     >
       <div className="mb-3 flex items-center justify-between gap-2 rounded-sm border-2 border-accent-ink bg-accent px-3 py-1.5 text-accent-ink">
@@ -135,9 +145,9 @@ export function AskAiOAuthPrompt({
           Sign in to use Ask AI Synthesis
         </h3>
         <p className="max-w-[68ch] text-sm leading-relaxed text-body">
-          Signed-in members get 10 free citation-grounded AI literature
-          syntheses per day. Standard keyword, semantic, and filter search
-          remains 100% public and unlimited.
+          Signed-in members get 10 free citation-grounded AI syntheses per day
+          across curated creator videos. Standard keyword, semantic, and filter
+          search remains 100% public and unlimited.
         </p>
       </div>
 

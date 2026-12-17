@@ -1,60 +1,169 @@
 import { describe, expect, it } from "vitest";
-import { getStudyEmblemConfig } from "../src/lib/queries/study-badges";
+import {
+  getCreatorVideoBadges,
+  getStudyEmblemConfig,
+} from "../src/lib/queries/study-badges";
 
 describe("getStudyEmblemConfig", () => {
-  it("maps meta_analysis and systematic_review to Meta-Analysis scroll emblem", () => {
-    const meta = getStudyEmblemConfig({
-      study_design: "meta_analysis",
-      duration_weeks: null,
+  it("prioritizes cites_meta_analysis with Meta-Analysis scroll emblem", () => {
+    const emblem = getStudyEmblemConfig({
+      primary_hub: "Program Design & Volume",
+      has_research_anchor: true,
+      cites_meta_analysis: true,
+      cites_human_rct: true,
       is_trained_population: true,
     });
-    expect(meta.bgClassName).toBe("bg-badge-meta");
-    expect(meta.icon).toBe("scroll");
-
-    const sysRev = getStudyEmblemConfig({
-      study_design: "systematic_review",
-      duration_weeks: 12,
-      is_trained_population: false,
+    expect(emblem).toEqual({
+      bgClassName: "bg-badge-meta",
+      icon: "scroll",
+      label: "Cites Meta-Analysis",
     });
-    expect(sysRev.bgClassName).toBe("bg-badge-meta");
-    expect(sysRev.icon).toBe("scroll");
   });
 
-  it("maps >=8-week RCTs to RCT flask emblem", () => {
-    const longRct = getStudyEmblemConfig({
-      study_design: "rct",
-      duration_weeks: 8,
+  it("maps cites_human_rct to RCT flask emblem when no meta-analysis is cited", () => {
+    const emblem = getStudyEmblemConfig({
+      primary_hub: "Program Design & Volume",
+      has_research_anchor: true,
+      cites_meta_analysis: false,
+      cites_human_rct: true,
       is_trained_population: true,
     });
-    expect(longRct.bgClassName).toBe("bg-badge-rct");
-    expect(longRct.icon).toBe("flask");
+    expect(emblem).toEqual({
+      bgClassName: "bg-badge-rct",
+      icon: "flask",
+      label: "Cites Human RCT",
+    });
   });
 
-  it("maps trained-population non-meta/short studies to Trained barbell emblem", () => {
-    const trainedShort = getStudyEmblemConfig({
-      study_design: "rct",
-      duration_weeks: 4,
+  it("maps has_research_anchor to shield emblem when no meta-analysis or RCT is cited", () => {
+    const emblem = getStudyEmblemConfig({
+      primary_hub: "Execution, Selection & Intensity",
+      has_research_anchor: true,
+      cites_meta_analysis: false,
+      cites_human_rct: false,
       is_trained_population: true,
     });
-    expect(trainedShort.bgClassName).toBe("bg-badge-trained");
-    expect(trainedShort.icon).toBe("barbell");
+    expect(emblem).toEqual({
+      bgClassName: "bg-badge-fulltext",
+      icon: "shield",
+      label: "Research Anchored",
+    });
   });
 
-  it("maps general RCT/controlled trials to RCT flask and others to neutral document", () => {
-    const controlled = getStudyEmblemConfig({
-      study_design: "controlled_trial",
-      duration_weeks: 10,
-      is_trained_population: false,
+  it("maps is_trained_population to Trained barbell emblem when no research flags are set", () => {
+    const emblem = getStudyEmblemConfig({
+      primary_hub: "Recovery, Nutrition & Progress",
+      has_research_anchor: false,
+      cites_meta_analysis: false,
+      cites_human_rct: false,
+      is_trained_population: true,
     });
-    expect(controlled.bgClassName).toBe("bg-badge-rct");
-    expect(controlled.icon).toBe("flask");
+    expect(emblem).toEqual({
+      bgClassName: "bg-badge-trained",
+      icon: "barbell",
+      label: "Trained Focus",
+    });
+  });
 
-    const cohort = getStudyEmblemConfig({
-      study_design: "cohort_observational",
-      duration_weeks: null,
-      is_trained_population: false,
+  it("falls back to primary_hub emblems when all evidence flags are false", () => {
+    expect(
+      getStudyEmblemConfig({
+        primary_hub: "Execution, Selection & Intensity",
+        has_research_anchor: false,
+        cites_meta_analysis: false,
+        cites_human_rct: false,
+        is_trained_population: false,
+      })
+    ).toEqual({
+      bgClassName: "bg-badge-abstract",
+      icon: "lightning",
+      label: "Execution, Selection & Intensity",
     });
-    expect(cohort.bgClassName).toBe("bg-badge-neutral");
-    expect(cohort.icon).toBe("document");
+
+    expect(
+      getStudyEmblemConfig({
+        primary_hub: "Recovery, Nutrition & Progress",
+        has_research_anchor: false,
+        cites_meta_analysis: false,
+        cites_human_rct: false,
+        is_trained_population: false,
+      })
+    ).toEqual({
+      bgClassName: "bg-badge-meta",
+      icon: "recovery",
+      label: "Recovery, Nutrition & Progress",
+    });
+
+    expect(
+      getStudyEmblemConfig({
+        primary_hub: "Program Design & Volume",
+        has_research_anchor: false,
+        cites_meta_analysis: false,
+        cites_human_rct: false,
+        is_trained_population: false,
+      })
+    ).toEqual({
+      bgClassName: "bg-badge-rct",
+      icon: "barbell",
+      label: "Program Design & Volume",
+    });
+  });
+});
+
+describe("getCreatorVideoBadges", () => {
+  it("returns all matching creator-video evidence badges in definition order", () => {
+    const badges = getCreatorVideoBadges({
+      has_research_anchor: true,
+      cites_meta_analysis: true,
+      cites_human_rct: true,
+      is_trained_population: true,
+    });
+
+    expect(badges).toEqual([
+      {
+        key: "has_research_anchor",
+        label: "Research Anchored",
+        variant: "fulltext",
+        bgClassName: "bg-badge-fulltext",
+      },
+      {
+        key: "cites_meta_analysis",
+        label: "Cites Meta-Analysis",
+        variant: "meta",
+        bgClassName: "bg-badge-meta",
+      },
+      {
+        key: "cites_human_rct",
+        label: "Cites Human RCT",
+        variant: "rct",
+        bgClassName: "bg-badge-rct",
+      },
+      {
+        key: "is_trained_population",
+        label: "Trained Focus",
+        variant: "trained",
+        bgClassName: "bg-badge-trained",
+      },
+    ]);
+  });
+
+  it("filters out false flags and returns empty array when none are set", () => {
+    expect(
+      getCreatorVideoBadges({
+        has_research_anchor: false,
+        cites_meta_analysis: true,
+        cites_human_rct: false,
+        is_trained_population: true,
+      }).map((b) => b.key)
+    ).toEqual(["cites_meta_analysis", "is_trained_population"]);
+
+    expect(
+      getCreatorVideoBadges({
+        has_research_anchor: false,
+        cites_meta_analysis: false,
+        cites_human_rct: false,
+        is_trained_population: false,
+      })
+    ).toEqual([]);
   });
 });

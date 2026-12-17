@@ -1,17 +1,13 @@
-import type {
-  InspectionDepthType,
-  StudyDesignType,
-} from "@/lib/queries/projections";
-import { formatStudyDesign } from "@/lib/queries/study-badges";
+import type { GuidelineHubType } from "@/lib/queries/projections";
 
 export interface ShareableStudy {
   id: string;
+  youtube_video_id: string;
   title: string;
-  journal: string;
+  creator_name: string;
   publication_year: number;
-  study_design: StudyDesignType;
-  inspection_depth: InspectionDepthType;
-  quality_score: number;
+  published_at: string;
+  primary_hub: GuidelineHubType;
   summary_takeaway?: string;
 }
 
@@ -53,8 +49,7 @@ export function formatStudyCitation(
   origin?: string
 ): string {
   const canonicalUrl = buildCanonicalStudyUrl(study.id, origin);
-  const designLabel = formatStudyDesign(study.study_design);
-  return `"${study.title}" (${study.journal}, ${study.publication_year}) — Evidence breakdown [${designLabel} • ${study.inspection_depth}] via SBL News: ${canonicalUrl}`;
+  return `"${study.title}" (${study.creator_name}, ${study.publication_year}) — Evidence breakdown [${study.primary_hub}] via SBL News: ${canonicalUrl}`;
 }
 
 /**
@@ -65,10 +60,9 @@ export function formatDiscordShareMarkdown(
   origin?: string
 ): string {
   const canonicalUrl = buildCanonicalStudyUrl(study.id, origin);
-  const designLabel = formatStudyDesign(study.study_design);
   return [
-    `**${study.title}** (${study.journal}, ${study.publication_year})`,
-    `[${designLabel} • ${study.inspection_depth} • Score ${study.quality_score}/100] via SBL News`,
+    `**${study.title}** (${study.creator_name}, ${study.publication_year})`,
+    `[${study.primary_hub}] via SBL News`,
     canonicalUrl,
   ].join("\n");
 }
@@ -86,12 +80,11 @@ export function buildExternalShareUrls(
   whatsappUrl: string;
 } {
   const canonicalUrl = buildCanonicalStudyUrl(study.id, origin);
-  const designLabel = formatStudyDesign(study.study_design);
 
-  const xText = `"${study.title}" (${study.journal}, ${study.publication_year}) [${designLabel} • ${study.inspection_depth}] via SBL News`;
+  const xText = `"${study.title}" (${study.creator_name}, ${study.publication_year}) [${study.primary_hub}] via SBL News`;
   const xUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(xText)}&url=${encodeURIComponent(canonicalUrl)}`;
 
-  const redditTitle = `${study.title} (${study.journal}, ${study.publication_year}) [${designLabel}] — SBL News`;
+  const redditTitle = `${study.title} (${study.creator_name}, ${study.publication_year}) [${study.primary_hub}] — SBL News`;
   const redditUrl = `https://www.reddit.com/submit?url=${encodeURIComponent(canonicalUrl)}&title=${encodeURIComponent(redditTitle)}`;
 
   const whatsappText = formatStudyCitation(study, origin);

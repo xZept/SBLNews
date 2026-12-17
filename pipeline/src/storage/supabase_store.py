@@ -1,26 +1,21 @@
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any
+
 from supabase import create_client
 
-from src.models import RawLiteratureRecord, StudyExtractionSchema
-from src.scoring import ScoringResult
-
-try:
-    from src.models import DEFAULT_GUIDELINE_SLUGS
-except ImportError:  # Fallback until DEFAULT_GUIDELINE_SLUGS is added to src.models
-    DEFAULT_GUIDELINE_SLUGS: tuple[str, ...] = (
-        "weekly-volume",
-        "rir-failure",
-        "frequency",
-        "rest-intervals",
-        "protein-intake",
-    )
+from src.extraction.gemini_extractor import CreatorVideoExtractionResult
+from src.models import (
+    CANONICAL_19_GUIDELINE_SLUGS,
+    ProposedGuidelineDiff,
+    RawCreatorVideoRecord,
+)
 
 logger = logging.getLogger(__name__)
 
 
 class SupabaseStore:
-    """Storage adapter for studies and consensus_drift_alerts.
+    """Storage adapter for curated channels, creator videos, ledger, and drift alerts.
 
     By architecture and test contract, this class NEVER mutates `guidelines`.
     """
@@ -38,26 +33,184 @@ class SupabaseStore:
         else:
             raise ValueError("Provide either `client` or (`url` and `service_role_key`)")
 
-    def fetch_existing_identifiers(self) -> tuple[set[str], set[str], set[str]]:
+    def get_active_curated_channels(self) -> list[dict[str, Any]]:
+        """Fetch active curated YouTube channels ordered by creation timestamp."""
         resp = (
-            self._client.table("studies")
-            .select("doi, pubmed_id, openalex_id")
+            self._client.table("curated_channels")
+            .select(
+                "channel_id, uulf_playlist_id, display_name, channel_url, is_active, consecutive_failures"
+            )
+            .eq("is_active", True)
+            .order("created_at", desc=False)
             .execute()
         )
-        dois: set[str] = set()
-        pmids: set[str] = set()
-        oa_ids: set[str] = set()
-        for row in resp.data or []:
-            if row.get("doi"):
-                dois.add(row["doi"])
-            if row.get("pubmed_id"):
-                pmids.add(row["pubmed_id"])
-            if row.get("openalex_id"):
-                oa_ids.add(row["openalex_id"])
-        return dois, pmids, oa_ids
+        return list(resp.data or [])
+
+    def update_channel_poll_status(
+        self,
+        channel_id: str,
+        status: str,
+        display_name: str | None = None,
+        increment_failures: bool = False,
+    ) -> None:
+        """Update channel poll status, failure counter, and placeholder display_name."""
+        now_iso = datetime.now(timezone.utc).isoformat()
+        payload: dict[str, Any] = {
+            "last_polled_at": now_iso,
+            "last_poll_status": status,
+            "updated_at": now_iso,
+        }
+
+        cleaned_name = display_name.strip()[:120] if isinstance(display_name, str) and display_name.strip() else None
+        needs_existing_lookup = (status != "ok" and increment_failures) or cleaned_name is not None
+
+        existing_row: dict[str, Any] = {}
+        if needs_existing_lookup:
+            existing_resp = (
+                self._client.table("curated_channels")
+                .select("display_name, consecutive_failures")
+                .eq("channel_id", channel_id)
+                .limit(1)
+                .execute()
+            )
+            if existing_resp.data:
+                existing_row = dict(existing_resp.data[0])
+
+        if status == "ok":
+            payload["consecutive_failures"] = 0
+        elif increment_failures:
+            current_failures = int(existing_row.get("consecutive_failures") or 0)
+            payload["consecutive_failures"] = current_failures + 1
+
+        if cleaned_name is not None:
+            current_name = str(existing_row.get("display_name") or "")
+            if current_name.startswith("Curated Creator (") and cleaned_name != current_name:
+                payload["display_name"] = cleaned_name
+
+        (
+            self._client.table("curated_channels")
+            .update(payload)
+            .eq("channel_id", channel_id)
+            .execute()
+        )
+
+    def get_existing_video_ids(self, video_ids: list[str]) -> set[str]:
+        """Return subset of video_ids already persisted in public.studies."""
+        if not video_ids:
+            return set()
+        resp = (
+            self._client.table("studies")
+            .select("youtube_video_id")
+            .in_("youtube_video_id", video_ids)
+            .execute()
+        )
+        return {
+            row["youtube_video_id"]
+            for row in (resp.data or [])
+            if isinstance(row, dict) and row.get("youtube_video_id")
+        }
+
+    def get_recent_skipped_video_ids(
+        self,
+        video_ids: list[str],
+        days: int = 7,
+    ) -> set[str]:
+        """Return subset of video_ids marked skipped_no_captions within the past `days` days."""
+        if not video_ids:
+            return set()
+        cutoff_iso = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        resp = (
+            self._client.table("video_ingestion_ledger")
+            .select("youtube_video_id")
+            .in_("youtube_video_id", video_ids)
+            .eq("status", "skipped_no_captions")
+            .gte("attempted_at", cutoff_iso)
+            .execute()
+        )
+        return {
+            row["youtube_video_id"]
+            for row in (resp.data or [])
+            if isinstance(row, dict) and row.get("youtube_video_id")
+        }
+
+    def reserve_supadata_credit(
+        self,
+        youtube_video_id: str,
+        video_url: str,
+        source: str = "scheduled_rss",
+        monthly_cap: int = 95,
+    ) -> dict[str, Any]:
+        """Atomically reserve one Supadata native caption credit via RPC."""
+        safe_cap = max(1, min(int(monthly_cap), 99))
+        resp = self._client.rpc(
+            "reserve_supadata_credit",
+            {
+                "p_youtube_video_id": youtube_video_id,
+                "p_video_url": video_url,
+                "p_source": source,
+                "p_submitted_by": None,
+                "p_monthly_cap": safe_cap,
+            },
+        ).execute()
+        data = resp.data
+        if isinstance(data, list) and data:
+            return dict(data[0])
+        if isinstance(data, dict):
+            return dict(data)
+        raise RuntimeError(
+            f"reserve_supadata_credit returned empty response for {youtube_video_id}"
+        )
+
+    def finalize_supadata_credit(
+        self,
+        ledger_id: str,
+        status: str,
+        credits_charged: int,
+        video_title: str | None = None,
+        study_id: str | None = None,
+        detail_message: str | None = None,
+    ) -> None:
+        """Finalize a reserved Supadata ledger row via RPC."""
+        self._client.rpc(
+            "finalize_supadata_credit",
+            {
+                "p_ledger_id": ledger_id,
+                "p_status": status,
+                "p_credits_charged": 1 if credits_charged > 0 else 0,
+                "p_video_title": video_title,
+                "p_study_id": study_id,
+                "p_detail_message": detail_message,
+            },
+        ).execute()
+
+    def get_monthly_credits_used(self, default_cap: int = 95) -> tuple[int, int]:
+        """Return (used_this_month, cap) from public.video_ingestion_ledger."""
+        billing_month = datetime.now(timezone.utc).strftime("%Y-%m")
+        resp = (
+            self._client.table("video_ingestion_ledger")
+            .select("credits_charged")
+            .eq("billing_month", billing_month)
+            .gt("credits_charged", 0)
+            .execute()
+        )
+        used = sum(int(row.get("credits_charged") or 0) for row in (resp.data or []))
+        safe_cap = max(1, min(int(default_cap), 99))
+        return used, safe_cap
+
+    def fetch_guideline_baselines(self) -> list[dict[str, Any]]:
+        """Read-only fetch of canonical guideline baselines for Gemini diff comparison."""
+        resp = (
+            self._client.table("guidelines")
+            .select(
+                "id, slug, hub, variable_name, evidence_grade, consensus_summary, practical_prescription"
+            )
+            .order("display_order", desc=False)
+            .execute()
+        )
+        return list(resp.data or [])
 
     def fetch_active_guideline_slugs(self) -> list[str]:
-        """Fetch active guideline slugs ordered by display_order, falling back to defaults."""
+        """Fetch active guideline slugs ordered by display_order, falling back to canonical 19."""
         try:
             resp = (
                 self._client.table("guidelines")
@@ -75,91 +228,88 @@ class SupabaseStore:
             if slugs:
                 return slugs
             logger.warning(
-                "No active guideline slugs returned from Supabase; falling back to defaults."
+                "No active guideline slugs returned from Supabase; falling back to canonical 19."
             )
         except Exception as exc:
             logger.warning(
-                "Failed to fetch active guideline slugs from Supabase (%s); falling back to defaults.",
+                "Failed to fetch active guideline slugs from Supabase (%s); falling back to canonical 19.",
                 exc,
             )
-        return list(DEFAULT_GUIDELINE_SLUGS)
+        return list(CANONICAL_19_GUIDELINE_SLUGS)
 
-    def upsert_study_and_alerts(
+    def upsert_creator_video(
         self,
-        record: RawLiteratureRecord,
-        extraction: StudyExtractionSchema,
-        scoring: ScoringResult,
-        embedding: list[float] | None,
-    ) -> tuple[str, int]:
-        conflict_col = (
-            "doi"
-            if record.doi
-            else "pubmed_id"
-            if record.pubmed_id
-            else "openalex_id"
-        )
-
+        video: RawCreatorVideoRecord,
+        extraction: CreatorVideoExtractionResult,
+        embedding: list[float],
+        publication_status: str,
+    ) -> str:
+        """Upsert a creator video into public.studies on youtube_video_id without touching guidelines."""
+        extracted = extraction.extraction
         payload: dict[str, Any] = {
-            "doi": record.doi,
-            "pubmed_id": record.pubmed_id,
-            "openalex_id": record.openalex_id,
-            "title": record.title,
-            "journal": record.journal,
-            "publication_year": record.publication_year,
-            "published_at": record.published_at.isoformat(),
-            "primary_url": str(record.primary_url),
-            "study_design": extraction.study_design,
-            "population": extraction.population,
-            "is_human": extraction.is_human,
-            "is_trained_population": extraction.is_trained_population,
-            "is_acute_emg_only": extraction.is_acute_emg_only,
-            "sample_size_n": extraction.sample_size_n,
-            "duration_weeks": extraction.duration_weeks,
-            "primary_outcome": extraction.primary_outcome,
-            "summary_takeaway": extraction.summary_takeaway,
-            "limitations": extraction.limitations,
-            "inspection_depth": record.inspection_depth,
-            "quality_score": scoring.quality_score,
-            "publication_status": scoring.publication_status,
-            "abstract_text": record.abstract_text,
+            "youtube_video_id": video.youtube_video_id,
+            "channel_id": video.channel_id,
+            "creator_name": video.creator_name,
+            "channel_url": str(video.channel_url),
+            "title": video.title,
+            "publication_year": video.publication_year,
+            "published_at": video.published_at.isoformat(),
+            "primary_url": str(video.primary_url),
+            "video_embed_url": str(video.video_embed_url),
+            "duration_seconds": video.duration_seconds,
+            "primary_hub": extracted.primary_hub,
+            "matched_guideline_slugs": list(extracted.matched_guideline_slugs),
+            "summary_takeaway": extracted.summary_takeaway,
+            "extracted_claims": [c.model_dump(mode="json") for c in extracted.extracted_claims],
+            "limitations": list(extracted.limitations),
+            "research_anchors": [a.model_dump(mode="json") for a in extraction.research_anchors],
+            "cites_meta_analysis": extracted.cites_meta_analysis,
+            "cites_human_rct": extracted.cites_human_rct,
+            "is_trained_population": extracted.is_trained_population,
+            "ingestion_source": video.ingestion_source,
+            "publication_status": publication_status,
+            "claims_search_text": extraction.claims_search_text,
             "embedding": embedding,
         }
 
         study_resp = (
             self._client.table("studies")
-            .upsert(payload, on_conflict=conflict_col)
+            .upsert(payload, on_conflict="youtube_video_id")
             .execute()
         )
         if not study_resp.data:
-            raise RuntimeError(f"Failed to upsert study: {record.title}")
+            raise RuntimeError(f"Failed to upsert creator video: {video.youtube_video_id}")
+        return str(study_resp.data[0]["id"])
 
-        study_id: str = study_resp.data[0]["id"]
+    def insert_proposed_guideline_diffs(
+        self,
+        study_id: str,
+        diffs: list[ProposedGuidelineDiff],
+        slug_to_guideline_id: dict[str, str],
+    ) -> int:
+        """Upsert pending consensus drift alerts without ever mutating public.guidelines."""
         alerts_created = 0
+        for diff in diffs:
+            guideline_id = slug_to_guideline_id.get(diff.guideline_slug)
+            if not guideline_id:
+                continue
 
-        if scoring.should_create_drift_alert and extraction.matched_guideline_slugs:
-            # Read-only SELECT on guidelines; never mutate guidelines from /pipeline
-            guidelines_resp = (
-                self._client.table("guidelines")
-                .select("id, slug")
-                .in_("slug", list(extraction.matched_guideline_slugs))
+            alert_payload: dict[str, Any] = {
+                "guideline_id": guideline_id,
+                "trigger_study_id": study_id,
+                "drift_type": diff.drift_type,
+                "drift_rationale": diff.drift_rationale,
+                "supporting_claims": list(diff.supporting_claims),
+                "proposed_consensus_summary": diff.proposed_consensus_summary,
+                "proposed_practical_prescription": diff.proposed_practical_prescription,
+                "proposed_evidence_grade": diff.proposed_evidence_grade,
+                "status": "pending",
+            }
+            (
+                self._client.table("consensus_drift_alerts")
+                .upsert(alert_payload, on_conflict="guideline_id,trigger_study_id")
                 .execute()
             )
+            alerts_created += 1
 
-            for g_row in guidelines_resp.data or []:
-                alert_payload = {
-                    "guideline_id": g_row["id"],
-                    "trigger_study_id": study_id,
-                    "drift_rationale": (
-                        f"Newly ingested {extraction.study_design.replace('_', ' ')} "
-                        f"('{record.title}') addresses '{g_row['slug']}': "
-                        f"{extraction.summary_takeaway}"
-                    ),
-                    "status": "pending",
-                }
-                self._client.table("consensus_drift_alerts").upsert(
-                    alert_payload,
-                    on_conflict="guideline_id,trigger_study_id",
-                ).execute()
-                alerts_created += 1
-
-        return study_id, alerts_created
+        return alerts_created

@@ -4,15 +4,13 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "@/components/ui/pixel-icons";
 import { DiscussionThread } from "@/components/study/discussion-thread";
 import { MetadataBreakdown } from "@/components/study/metadata-breakdown";
-import { SecondaryCommentaryList } from "@/components/study/secondary-commentary-list";
 import { StudyViewTracker } from "@/components/study/study-view-tracker";
 import {
   getPublicStudyDetail,
-  getSecondaryCommentaries,
   getStudyComments,
   getStudyDetail,
 } from "@/lib/queries/studies";
-import { formatStudyDesign } from "@/lib/queries/study-badges";
+import { formatGuidelineHub } from "@/lib/queries/study-badges";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -37,14 +35,14 @@ export async function generateMetadata({
 
   if (!study || study.publication_status !== "published") {
     return {
-      title: "Study Not Found — SBL News",
+      title: "Creator Video Not Found — SBL News",
     };
   }
 
-  const title = `${study.title} (${study.journal}, ${study.publication_year}) — SBL News`;
-  const designLabel = formatStudyDesign(study.study_design);
+  const title = `${study.title} (${study.creator_name}, ${study.publication_year}) — SBL News`;
+  const hubLabel = formatGuidelineHub(study.primary_hub);
   const conciseTakeaway = truncateTakeaway(study.summary_takeaway);
-  const description = `[${designLabel} • ${study.inspection_depth} • Score ${study.quality_score}/100] ${conciseTakeaway} — Science-Based Lifting News`;
+  const description = `[${hubLabel} • ${study.creator_name}] ${conciseTakeaway} — Science-Based Lifting News`;
 
   return {
     title,
@@ -105,10 +103,7 @@ export default async function StudyDetailPage({ params }: StudyPageProps) {
     }
   }
 
-  const [comments, commentaries] = await Promise.all([
-    getStudyComments(id),
-    getSecondaryCommentaries(id),
-  ]);
+  const comments = await getStudyComments(id);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -124,8 +119,6 @@ export default async function StudyDetailPage({ params }: StudyPageProps) {
       </div>
 
       <MetadataBreakdown study={study} initialVoted={initialVoted} />
-
-      <SecondaryCommentaryList commentaries={commentaries} />
 
       <DiscussionThread
         studyId={study.id}

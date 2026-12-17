@@ -1,21 +1,21 @@
 export interface StudySelectorOption {
   id: string;
   title: string;
-  journal: string;
+  creator_name: string;
   publication_year: number;
 }
 
 /**
- * Formats a study option into a concise single-line display string for
- * combobox input display when a study is selected.
+ * Formats a creator-video option into a concise single-line display string for
+ * combobox input display when a record is selected.
  */
 export function formatStudyOptionLabel(option: StudySelectorOption): string {
-  return `${option.title} (${option.journal} · ${option.publication_year})`;
+  return `${option.title} (${option.creator_name} · ${option.publication_year})`;
 }
 
 /**
- * Filters study options using case-insensitive multi-token substring matching
- * across title, journal, and publication_year. Every whitespace-separated token
+ * Filters creator-video options using case-insensitive multi-token substring matching
+ * across title, creator_name, and publication_year. Every whitespace-separated token
  * in `query` must match at least one of those fields.
  */
 export function filterStudyOptions<T extends StudySelectorOption>(
@@ -34,12 +34,12 @@ export function filterStudyOptions<T extends StudySelectorOption>(
 
   return options.filter((option) => {
     const title = option.title.toLowerCase();
-    const journal = option.journal.toLowerCase();
+    const creatorName = option.creator_name.toLowerCase();
     const year = String(option.publication_year);
 
     return tokens.every(
       (token) =>
-        title.includes(token) || journal.includes(token) || year.includes(token)
+        title.includes(token) || creatorName.includes(token) || year.includes(token)
     );
   });
 }
