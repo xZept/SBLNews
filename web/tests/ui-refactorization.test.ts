@@ -130,7 +130,7 @@ describe("16-bit retro-RPG Neo-Brutalist design system audit (008-ui-refactoriza
 
       const match = content.match(prohibitedPattern);
       if (match) {
-        // Allow the scoped bottom-edge hero-lab.webp blend into #070A12 on app/page.tsx
+        // Allow the scoped bottom-edge space.webp blend into #070A12 on app/page.tsx
         if (rel === path.join("app", "page.tsx") && match[0] === "bg-gradient-") {
           continue;
         }

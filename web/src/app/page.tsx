@@ -38,13 +38,13 @@ export default async function HomePage() {
           className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] -mt-6 w-screen overflow-hidden bg-canvas"
         >
           <img
-            src="/img/hero-lab.webp"
-            alt="SBL News pixel-art research lab backdrop"
+            src="/img/space.webp"
+            alt="SBL News pixel-art space research backdrop"
             className="pixelated absolute inset-0 h-full w-full object-cover object-center select-none"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-2 border-t-2 border-border bg-canvas"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent to-canvas"
           />
           <div className="relative z-10 mx-auto flex max-w-5xl flex-col items-center px-4 pb-14 pt-8 text-center sm:px-6 sm:pb-16 sm:pt-12">
             <BrandLogo size="xl" className="mb-4" />
@@ -58,7 +58,7 @@ export default async function HomePage() {
               className="mt-3 font-pixel text-[11px] uppercase tracking-widest text-[#CBD5E1] sm:text-xs"
               style={{ textShadow: "2px 2px 0px #000000" }}
             >
-              CURATED CREATOR EVIDENCE &amp; TRAINING GUIDELINES
+              DAILY RESISTANCE-TRAINING RESEARCH
             </p>
             <div className="mx-auto mt-6 w-full max-w-3xl text-left">
               <FilterBar mode="search-only" />
