@@ -169,7 +169,7 @@ export default function MethodologyPage() {
           </p>
           <p className="max-w-[70ch] text-sm leading-relaxed text-muted">
             Synthesized answers are grounded strictly in retrieved{" "}
-            <code>creator_videos</code> takeaways, extracted claims, and
+            <code>public.studies</code> creator-video takeaways, extracted claims, and
             published <code>guidelines</code> baselines, with clickable inline
             citations back to each creator video and training variable.
           </p>

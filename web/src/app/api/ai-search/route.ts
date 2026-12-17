@@ -20,7 +20,7 @@ import { AiSearchRequestSchema } from "@/lib/validations/ai-search";
 export const dynamic = "force-dynamic";
 
 const UNAUTHORIZED_MESSAGE =
-  "Sign in with Google or GitHub to use Ask AI literature synthesis.";
+  "Sign in with Google or GitHub to use Ask AI creator-video synthesis.";
 
 const NO_MATCHING_STUDIES_MESSAGE =
   "No matching creator videos were found in SBL News for this question and filter combination. Try broadening your query or clearing hub, variable, channel, research-anchored, or trained-focus filters.";

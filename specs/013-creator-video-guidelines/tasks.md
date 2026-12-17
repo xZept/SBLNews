@@ -142,3 +142,18 @@
 ## Implementation Strategy
 
 - **MVP First**: Complete Phases 1–3 (`Setup` + `0015` migration + `US1`) to deliver the curated creator video feed (`/`) and attribution-first detail pages (`/study/[id]`), then layer `US2` (19-variable `/guidelines` & HITL diffs), `US3` (search & AI synthesis), `US4` (manual URL submission & Discord alerts), and `US5` (legacy cleanup).
+
+
+---
+
+## Phase 9: Convergence
+
+- [X] T037 [CRITICAL] Remove the smooth CSS gradient overlay (`bg-gradient-to-b`) on the `/` hero bottom edge in `web/src/app/page.tsx` and use a solid/pixel-stepped transition into `#070A12` per Constitution III (contradicts)
+- [X] T038 Preserve `credits_charged=transcript_res.credits_charged` when finalizing `failed_transient` in `pipeline/src/cli.py` after Supadata has already returned `200 OK` so monthly caption credit tracking never undercounts spent credits per SC-002 / data-model.md (contradicts)
+- [X] T039 Add Vitest unit tests in `web/tests/` covering `ingestManualCreatorVideoUrl` (`web/src/lib/ingestion/manual-youtube-ingest.ts`) and `submitCreatorVideoUrlAction` (`web/src/lib/actions/moderation.ts`) for immutable `mode=native`, `NO_NATIVE_CAPTIONS`, `QUOTA_DEFERRED`, duplicate short-circuit, zero raw-transcript persistence, and `assertAdmin()` RBAC guards per Constitution VI / plan.md (missing)
+- [X] T040 Return matched/proposed canonical guideline slugs from `_process_video_with_credit_ledger` in `pipeline/src/cli.py` and pass them into `send_discord_review_alert` for both `ingest` and `ingest-url` per contracts/pipeline-cli-and-upstream.md §2.3 (partial)
+- [X] T041 Forward `hub`, `guidelineSlug`, `channelId`, and `researchAnchoredOnly` props to `AskAiOAuthPrompt` in `web/src/components/feed/filter-bar.tsx` so logged-out `/` filters survive OAuth sign-in per US3 / T016 (partial)
+- [X] T042 Change the Monthly Caption Credit Meter progress bar fill in `web/src/app/admin/review/page.tsx` from `bg-accent-ink` to `bg-accent` (`#38BDF8`) so the bar has high contrast in Default Deep-Void Dark Theme per Constitution III / T031 (partial)
+- [X] T043 Add pipeline unit tests in `pipeline/tests/test_drift_alerts.py` (non-empty `matched_guideline_slugs` with empty `proposed_guideline_diffs=[]` inserts zero drift alerts) and `pipeline/tests/test_models.py` (`build_embedding_input` excludes raw transcripts) per T020 / T013 / Constitution VI (partial)
+- [X] T044 Clean up minor creator-video copy and UI polish: update `web/src/app/methodology/page.tsx` (`public.studies` creator-video grounding accuracy), replace legacy `"literature"` wording in `web/src/app/api/ai-search/route.ts` and `web/src/lib/ai-search/failover-client.ts`, apply standard arcade press state (`active:translate-x-[2px] active:translate-y-[2px] active:shadow-none duration-75`) to `web/src/components/study/video-embed-player.tsx`, and update stale legacy scoring descriptions in `pipeline/pyproject.toml` and `.github/workflows/ci-verify.yml` per T034 / US5 / Constitution III (partial)
+- [X] T045 Re-run `/pipeline` `pytest`, `/web` `typecheck`/`lint`/`vitest`, and Playwright MCP live-browser verification (`browser_navigate`, `browser_snapshot`, `browser_take_screenshot`, `browser_console_messages`, `browser_network_requests`) across `/`, `/study/[id]`, `/methodology`, and `/admin/review` in both Deep-Void Dark (`#070A12`) and Light (`[data-theme="light"]`) themes to verify Convergence UI fixes per Constitution VI (partial)

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sbl-news-pipeline"
 version = "0.1.0"
-description = "Automated daily primary resistance-training literature ingestion and deterministic evidence scoring pipeline for SBL News."
+description = "Automated daily curated creator-video ingestion and 19-variable guideline drift pipeline for SBL News."
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.0.0",

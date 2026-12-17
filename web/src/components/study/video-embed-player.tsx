@@ -86,7 +86,7 @@ export function VideoEmbedPlayer({
           href={safePrimaryUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 border-2 border-accent-ink bg-accent px-3 py-1.5 font-mono text-xs font-bold text-accent-ink shadow-control transition-transform hover:-translate-x-0.5 hover:-translate-y-0.5"
+          className="inline-flex items-center gap-1.5 border-2 border-accent-ink bg-accent px-3 py-1.5 font-mono text-xs font-bold text-accent-ink shadow-control transition-transform duration-75 hover:-translate-x-0.5 hover:-translate-y-0.5 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
         >
           <span>Watch on YouTube</span>
           <ExternalLink className="h-3.5 w-3.5 shrink-0" />

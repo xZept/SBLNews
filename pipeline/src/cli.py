@@ -82,11 +82,11 @@ def _process_video_with_credit_ledger(
     gemini_api_key: str,
     monthly_cap: int,
     forced_publication_status: str | None = None,
-) -> tuple[bool, bool, str | None, int, int, int]:
+) -> tuple[bool, bool, str | None, int, int, int, list[str]]:
     """Reserve credit, fetch native transcript, extract, embed, upsert, and finalize ledger.
 
     Returns:
-        (quota_halted, processed_ok, publication_status, alerts_created, credits_used, credits_cap)
+        (quota_halted, processed_ok, publication_status, alerts_created, credits_used, credits_cap, alert_slugs)
     """
     reservation = store.reserve_supadata_credit(
         youtube_video_id=video.youtube_video_id,
@@ -104,7 +104,7 @@ def _process_video_with_credit_ledger(
             credits_used,
             credits_cap,
         )
-        return True, False, None, 0, credits_used, credits_cap
+        return True, False, None, 0, credits_used, credits_cap, []
 
     ledger_id = str(reservation["ledger_id"])
     transcript_res = fetch_native_transcript(
@@ -120,7 +120,7 @@ def _process_video_with_credit_ledger(
             video_title=video.title,
             detail_message=transcript_res.detail_message,
         )
-        return False, False, None, 0, credits_used, credits_cap
+        return False, False, None, 0, credits_used, credits_cap, []
 
     try:
         extraction_result = extract_creator_video_metadata(
@@ -164,7 +164,26 @@ def _process_video_with_credit_ledger(
             study_id=study_id,
             detail_message="Processed native captions",
         )
-        return False, True, publication_status, alerts_created, credits_used, credits_cap
+        alert_slugs = list(
+            dict.fromkeys(
+                [
+                    *extraction_result.extraction.matched_guideline_slugs,
+                    *(
+                        d.guideline_slug
+                        for d in extraction_result.extraction.proposed_guideline_diffs
+                    ),
+                ]
+            )
+        )
+        return (
+            False,
+            True,
+            publication_status,
+            alerts_created,
+            credits_used,
+            credits_cap,
+            alert_slugs,
+        )
     except Exception as exc:
         logger.error(
             "Failed processing creator video %s: %s",
@@ -174,11 +193,11 @@ def _process_video_with_credit_ledger(
         store.finalize_supadata_credit(
             ledger_id=ledger_id,
             status="failed_transient",
-            credits_charged=0,
+            credits_charged=transcript_res.credits_charged,
             video_title=video.title,
             detail_message=f"Transient pipeline error: {type(exc).__name__}",
         )
-        return False, False, None, 0, credits_used, credits_cap
+        return False, False, None, 0, credits_used, credits_cap, []
 
 
 def run_ingest(
@@ -298,6 +317,7 @@ def run_ingest(
             alerts_created,
             used_now,
             cap_now,
+            alert_slugs,
         ) = _process_video_with_credit_ledger(
             video,
             store=store,
@@ -323,7 +343,7 @@ def run_ingest(
                     {
                         "creator_name": video.creator_name,
                         "title": video.title,
-                        "slugs": [],
+                        "slugs": alert_slugs,
                     }
                 )
 
@@ -413,6 +433,7 @@ def run_ingest_url(
         alerts_created,
         credits_used,
         credits_cap,
+        alert_slugs,
     ) = _process_video_with_credit_ledger(
         video,
         store=store,
@@ -434,7 +455,7 @@ def run_ingest_url(
                 {
                     "creator_name": video.creator_name,
                     "title": video.title,
-                    "slugs": [],
+                    "slugs": alert_slugs,
                 }
             ]
             if (queued_pending > 0 or alerts_created > 0)

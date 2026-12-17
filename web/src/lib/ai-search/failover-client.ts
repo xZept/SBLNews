@@ -282,7 +282,7 @@ export async function synthesizeWithFailover(params: {
           userPrompt,
           tierLabel: `OpenRouter(${model})`,
           extraHeaders: {
-            "X-Title": "SBL News AI Literature Search",
+            "X-Title": "SBL News AI Creator-Video Search",
           },
         });
         return { tierUsed: "openrouter", stream };

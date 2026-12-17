@@ -26,7 +26,7 @@ jobs:
       - run: npm test
 
   pipeline-verify:
-    name: Pipeline Schema & Deterministic Scoring Tests
+    name: Pipeline Schema & Ingestion Tests
     runs-on: ubuntu-latest
     defaults:
       run:

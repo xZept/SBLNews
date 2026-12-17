@@ -271,6 +271,10 @@ export function FilterBar({
         >
           <AskAiOAuthPrompt
             query={searchQuery}
+            hub={activeHub}
+            guidelineSlug={activeGuidelineSlug}
+            channelId={activeChannelId}
+            researchAnchoredOnly={activeResearchAnchoredOnly}
             trainedOnly={activeTrainedOnly}
             onDismiss={() => setOauthPromptOpen(false)}
           />

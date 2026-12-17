@@ -110,7 +110,7 @@ export default async function AdminReviewPage() {
               className="h-3 w-full overflow-hidden rounded-sm border border-border bg-canvas"
             >
               <div
-                className="h-full bg-accent-ink transition-all"
+                className="h-full bg-accent transition-all"
                 style={{ width: `${usagePercent}%` }}
               />
             </div>

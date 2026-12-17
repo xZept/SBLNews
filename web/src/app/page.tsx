@@ -44,7 +44,7 @@ export default async function HomePage() {
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent to-canvas"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-2 border-t-2 border-border bg-canvas"
           />
           <div className="relative z-10 mx-auto flex max-w-5xl flex-col items-center px-4 pb-14 pt-8 text-center sm:px-6 sm:pb-16 sm:pt-12">
             <BrandLogo size="xl" className="mb-4" />

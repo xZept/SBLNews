@@ -275,3 +275,64 @@ def test_discord_review_alert_retries_once_on_429_and_succeeds() -> None:
     assert ok is True
     assert attempts == 2
     assert len(sleep_calls) == 1
+
+
+def test_matched_slugs_with_empty_proposed_diffs_inserts_zero_drift_alerts() -> None:
+    fake_client = _FakeSupabaseClient()
+    store = SupabaseStore(client=fake_client)
+    baselines = store.fetch_guideline_baselines()
+    slug_to_id = {row["slug"]: row["id"] for row in baselines}
+
+    video = RawCreatorVideoRecord(
+        youtube_video_id="dQw4w9WgXcQ",
+        channel_id="UCSoSg7Zhjsjl1-Vo7coevDA",
+        creator_name="Jeff Nippard",
+        channel_url="https://www.youtube.com/channel/UCSoSg7Zhjsjl1-Vo7coevDA",
+        title="Volume Basics That Confirm Existing Consensus",
+        publication_year=2026,
+        published_at=date(2026, 12, 10),
+        primary_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        video_embed_url="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+        ingestion_source="scheduled_rss",
+    )
+    extraction = CreatorVideoExtractionSchema(
+        primary_hub="Program Design & Volume",
+        summary_takeaway=(
+            "This video reinforces existing per-session volume recommendations without "
+            "proposing any new thresholds or conflicting evidence."
+        ),
+        extracted_claims=[
+            ExtractedClaim(
+                claim="Keep hard sets per session within 3-8 sets per muscle group.",
+                variable_slug="sets-per-session",
+                evidence_context="Consistent with existing consensus.",
+            )
+        ],
+        limitations=["General hypertrophy context."],
+        matched_guideline_slugs=["sets-per-session"],
+        proposed_guideline_diffs=[],
+    )
+    validated = validate_extraction_result(
+        extraction=extraction,
+        video=video,
+        guideline_baselines=[{"slug": s} for s in CANONICAL_19_GUIDELINE_SLUGS],
+    )
+
+    study_id = store.upsert_creator_video(
+        video=video,
+        extraction=validated,
+        embedding=[0.01] * 768,
+        publication_status="published",
+    )
+    alerts_created = store.insert_proposed_guideline_diffs(
+        study_id=study_id,
+        diffs=validated.extraction.proposed_guideline_diffs,
+        slug_to_guideline_id=slug_to_id,
+    )
+
+    assert alerts_created == 0
+    assert validated.extraction.matched_guideline_slugs == ["sets-per-session"]
+    alert_writes = [
+        op for op in fake_client.operations if op[0] == "consensus_drift_alerts"
+    ]
+    assert alert_writes == []

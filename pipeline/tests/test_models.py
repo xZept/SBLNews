@@ -2,6 +2,7 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
+from src.extraction.embeddings import build_embedding_input
 from src.extraction.gemini_extractor import validate_extraction_result
 from src.models import (
     CANONICAL_19_GUIDELINE_SLUGS,
@@ -133,3 +134,18 @@ def test_validate_extraction_result_strips_unknown_slugs_and_normalizes_anchors(
     assert len(result.research_anchors) == 2
     assert result.research_anchors[0].doi == "10.1007/s40279-024-02000-1"
     assert result.research_anchors[1].pubmed_id == "39123456"
+
+
+def test_build_embedding_input_excludes_raw_transcripts() -> None:
+    embedding_text = build_embedding_input(
+        title="Optimal Sets Per Session",
+        creator_name="Jeff Nippard",
+        summary_takeaway="Cap per-session volume around 6-8 hard sets per muscle.",
+        claims_search_text="6-8 hard sets per session for hypertrophy",
+    )
+
+    assert "Optimal Sets Per Session" in embedding_text
+    assert "Jeff Nippard" in embedding_text
+    assert "Cap per-session volume around 6-8 hard sets per muscle." in embedding_text
+    assert "6-8 hard sets per session for hypertrophy" in embedding_text
+    assert "RAW_TRANSCRIPT_SENTINEL" not in embedding_text
