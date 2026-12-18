@@ -1,8 +1,9 @@
 name: Daily Creator Video Ingestion
 
 on:
-  schedule:
-    - cron: "0 6 * * *"
+  # Legacy schedule disabled; superseded by .github/workflows/ingest-youtube.yml
+  # schedule:
+  #   - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       lookback_days:

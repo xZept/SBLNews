@@ -1,0 +1,74 @@
+name: YouTube Creator Ingestion
+
+on:
+  schedule:
+    - cron: "0 10 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Discovery mode (incremental or backfill)"
+        required: false
+        type: choice
+        options:
+          - incremental
+          - backfill
+        default: "incremental"
+      max_videos:
+        description: "Maximum number of discovered videos to process"
+        required: false
+        type: string
+        default: "100"
+      creator:
+        description: "Optional creator_slug filter"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: youtube-ingestion-pipeline
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+      APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pipeline dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./pipeline
+
+      - name: Discover YouTube creator videos
+        run: |
+          MODE="${{ github.event.inputs.mode || 'incremental' }}"
+          CREATOR="${{ github.event.inputs.creator }}"
+          if [ -n "$CREATOR" ]; then
+            python pipeline/discover_youtube.py --mode "$MODE" --creator "$CREATOR"
+          else
+            python pipeline/discover_youtube.py --mode "$MODE"
+          fi
+
+      - name: Ingest transcripts and extract guidelines
+        run: |
+          MAX_VIDEOS="${{ github.event.inputs.max_videos || '100' }}"
+          CREATOR="${{ github.event.inputs.creator }}"
+          if [ -n "$CREATOR" ]; then
+            python pipeline/ingest_apify.py --max-videos "$MAX_VIDEOS" --creator "$CREATOR"
+          else
+            python pipeline/ingest_apify.py --max-videos "$MAX_VIDEOS"
+          fi

@@ -49,14 +49,12 @@ The platform combines AI-powered literature discovery, semantic search, and stru
 | Technology | Purpose |
 |---|---|
 | Python 3.12+ | Pipeline runtime |
-| Google Gemini API | AI-powered literature processing |
-| Google Gen AI SDK | Gemini integration |
-| Pydantic | Data validation |
-| HTTPX | HTTP requests |
-| Feedparser | Academic feed ingestion |
-| Supabase Python SDK | Database integration |
-| Vector Embeddings | Semantic literature retrieval |
-| Pytest | Pipeline testing |
+| Requests | HTTP client for YouTube, Apify, Gemini, Supabase REST, and Discord |
+| Pydantic | Schema validation and structured extraction models |
+| YouTube Data API v3 | Creator metadata resolution and video discovery |
+| Apify Transcript Actors | Two-tier YouTube transcript extraction waterfall |
+| Google Gemini API | Structured training advice extraction (`gemini-3.5-flash-lite`) |
+| Pytest | Pipeline unit testing |
 
 ## Project Structure
 
@@ -161,13 +159,13 @@ Activate the virtual environment:
 source .venv/bin/activate
 ```
 
-Install the project and its dependencies:
+Install the pipeline and its dependencies (`requests` and `pydantic` only at runtime, plus `pytest` via `[dev]` for unit tests):
 
 ```bash
-pip install -e .
+pip install -e ".[dev]"
 ```
 
-Configure the required API credentials and Supabase connection variables according to the pipeline configuration.
+Configure the required API credentials and Supabase connection variables in `pipeline/.env` (or GitHub Actions Secrets for cloud runs).
 
 ### 4. Configure Supabase
 
@@ -175,6 +173,45 @@ Configure the required API credentials and Supabase connection variables accordi
 - Configure the required environment variables.
 - Apply the database migrations located in `supabase/migrations/`.
 - Ensure the required PostgreSQL extensions, including pgvector, are enabled.
+
+### 5. Cloud Ingestion, Smoke Test & Multi-Creator Rollout
+
+The daily YouTube creator ingestion workflow runs via `.github/workflows/ingest-youtube.yml` at `10:00 UTC` (`0 10 * * *`).
+
+#### GitHub Actions Secrets
+
+Configure the following secrets under **Settings → Secrets and variables → Actions**:
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `YOUTUBE_API_KEY`
+- `APIFY_TOKEN` (or `APIFY_API_TOKEN`)
+- `GEMINI_API_KEY`
+- `DISCORD_WEBHOOK_URL`
+
+#### 10-Video Smoke Test (`workflow_dispatch`)
+
+Before activating all creators, run a controlled 10-video smoke test on the initial active creator (`hypertrophy-academy`):
+
+1. Open **Actions → YouTube Creator Ingestion** (`ingest-youtube.yml`).
+2. Click **Run workflow** with:
+   - `mode`: `backfill`
+   - `max_videos`: `10`
+3. Verify that `discover_youtube.py` queues eligible long-form videos, `ingest_apify.py` extracts transcripts/guidelines, and a summary row is recorded in `public.pipeline_runs` (with Discord telemetry if configured).
+
+#### Step 7 Multi-Creator Rollout
+
+Once the 10-video smoke test succeeds, activate all remaining seeded creators using **either** the CLI flag or the Supabase SQL Editor snippet:
+
+```bash
+python pipeline/discover_youtube.py --activate-all --mode backfill
+```
+
+Or via SQL in Supabase:
+
+```sql
+UPDATE public.creators SET is_active = true, updated_at = now() WHERE is_active = false;
+```
 
 ## Testing
 
