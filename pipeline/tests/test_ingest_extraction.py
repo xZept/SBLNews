@@ -293,6 +293,9 @@ def test_actionable_vs_non_actionable_routing_and_zero_transcript_leakage() -> N
             return FakeResponse(200, headers={"Content-Range": "0-0/0"})
         if "seemuapps~youtube-transcript-scraper" in req.url:
             assert req.headers.get("Authorization") == "Bearer apify-test-token"
+            return FakeResponse(201, {"data": {"id": "run-seemu-1", "status": "SUCCEEDED"}})
+        if req.url.endswith("/actor-runs/run-seemu-1/dataset/items") and req.method == "GET":
+            assert req.headers.get("Authorization") == "Bearer apify-test-token"
             return FakeResponse(
                 200,
                 [

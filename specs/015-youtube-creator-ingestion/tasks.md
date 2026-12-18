@@ -80,6 +80,11 @@
 - [X] T017 [US2] Implement permanent vs. transient failure classifier (disabled/unavailable captions or missing `"en"` in `availableLanguages` -> `no_transcript`; HTTP `408`/`429`/`5xx`, timeouts, proxy errors, or dropped URLs -> transient) in `pipeline/providers/apify_transcripts.py`
 - [X] T018 [US2] Implement Tier 2 fallback (`POST https://api.apify.com/v2/acts/supreme_coder~youtube-transcript-scraper/run-sync-get-dataset-items` with `{"urls": [{"url": "..."}], "outputFormat": "json"}` in `<= 25`-URL batches) and identical Pydantic normalization in `pipeline/providers/apify_transcripts.py`
 
+### Reliability Amendment (10-Video Smoke Test)
+
+- [X] T028 [US2] Update `pipeline/providers/apify_transcripts.py` to replace `run-sync-get-dataset-items` with Apify's async run pattern (`POST /v2/acts/{actor_id}/runs` -> poll `GET /v2/actor-runs/{run_id}` every 5s up to 300s until `SUCCEEDED|FAILED|TIMED-OUT|ABORTED` -> always read `GET /v2/actor-runs/{run_id}/dataset/items` even on `FAILED`/`TIMED-OUT`), reduce Tier 1 (`seemuapps`) chunk size to `<= 5` URLs, parse `supreme_coder` verified output fields (`videoUrl`, `transcript`, `languageCode`, `snippetCount`, `videoDetails` / error `inputUrl`, `videoId`, `errorCode`, `error`), and classify `VideoUnplayable` or `"Sign in to confirm you're not a bot"` as transient `transcript_failed` (retriable), not `no_transcript`
+- [X] T029 [P] [US2] Update `pipeline/tests/test_apify_waterfall.py` to cover async run polling, unconditional dataset item reads on `FAILED` and `TIMED-OUT` runs, 5-URL `seemuapps` chunking, and `VideoUnplayable` / bot-check -> `transcript_failed` classification
+
 **Checkpoint**: User Story 2 waterfall logic and unit tests pass 100% (`SC-003`, `SC-004`).
 
 ---

@@ -951,6 +951,7 @@ def run_ingestion(
                 [v.external_video_id for v in discovered_videos],
                 token=apify_token,
                 session=active_session,
+                sleep_fn=sleep_fn,
             )
             seemuapps_ok += waterfall.seemuapps_ok
             supreme_coder_ok += waterfall.supreme_coder_ok

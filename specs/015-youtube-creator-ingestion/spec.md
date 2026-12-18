@@ -27,15 +27,15 @@ As a platform operator, I want the system to automatically discover new videos f
 
 ### User Story 2 - Two-Tier Apify Transcript Waterfall (Priority: P1)
 
-As a platform operator, I want transcript retrieval to use a primary scraper in strict 10-URL chunks and fall back to a secondary bulk scraper (up to 25 URLs) exclusively for transient failures, while keeping raw transcripts isolated from public reads, so that transcript coverage is maximized within free-tier limits without wasting fallback credits on videos that permanently lack English captions.
+As a platform operator, I want transcript retrieval to use a primary scraper in strict 5-URL chunks and fall back to a secondary bulk scraper (up to 25 URLs) exclusively for transient failures, while keeping raw transcripts isolated from public reads, so that transcript coverage is maximized within free-tier limits without wasting fallback credits on videos that permanently lack English captions.
 
 **Why this priority**: Reliable, cost-controlled transcript acquisition is the core bottleneck of the ingestion pipeline; routing permanent vs. transient errors prevents wasted fallback runs and ensures data privacy.
 
-**Independent Test**: Can be tested with unit tests and mock/smoke runs covering 10-URL chunking, permanent caption errors (captions disabled/unavailable or no English track in `availableLanguages`), transient failures (HTTP errors, timeouts, proxy failures, dropped URLs), and identical normalized output schemas across both transcript providers.
+**Independent Test**: Can be tested with unit tests and mock/smoke runs covering 5-URL chunking, async Apify run polling with partial dataset recovery on `FAILED`/`TIMED-OUT`, permanent caption errors (captions disabled/unavailable or no English track in `availableLanguages`), transient failures (HTTP errors, timeouts, proxy failures, dropped URLs), and identical normalized output schemas across both transcript providers.
 
 **Acceptance Scenarios**:
 
-1. **Given** 25 `discovered` videos are queued for transcription, **When** the primary transcript provider (`seemuapps~youtube-transcript-scraper`) runs, **Then** requests are dispatched in strict chunks of at most 10 URLs per batch.
+1. **Given** 25 `discovered` videos are queued for transcription, **When** the primary transcript provider (`seemuapps~youtube-transcript-scraper`) runs, **Then** requests are dispatched in strict chunks of at most 5 URLs per batch so long podcast episodes finish within the polling window.
 2. **Given** a video fails in Tier 1 due to a permanent caption error (captions disabled/unavailable or no English track in `availableLanguages`), **When** the waterfall evaluates the result, **Then** the video is marked `no_transcript` and is NEVER sent to the Tier 2 fallback provider.
 3. **Given** a video fails in Tier 1 due to a transient error (HTTP error, timeout, proxy error, or dropped URL from the batch), **When** the waterfall evaluates the result, **Then** the video is retried via the Tier 2 fallback provider (`supreme_coder~youtube-transcript-scraper`) in batches of up to 25 URLs.
 4. **Given** a video succeeds in either Tier 1 or Tier 2, **When** the transcript is normalized, **Then** both providers produce the identical normalized Pydantic segment structure and persist raw segments only in the private, service-role-only `video_transcripts` table.
@@ -81,7 +81,7 @@ As a platform operator, I want a cloud-hosted daily workflow with manual dispatc
 
 - What happens when a YouTube channel has zero new videos since the last incremental check? Discovery completes cleanly with 0 new `discovered` rows, no Apify/Gemini calls are made (unless pre-existing `transcribed` videos are queued), and `pipeline_runs` records zero counts.
 - What happens when `--creator <slug>` is passed for an inactive channel (`is_active = false`)? Discovery targets that specific creator explicitly without modifying `is_active`, while leaving all other inactive channels untouched.
-- What happens when the primary Apify actor returns fewer items than the 10-URL chunk (dropped URLs)? Dropped URLs are classified as transient failures and routed to the Tier 2 fallback actor.
+- What happens when the primary Apify actor returns fewer items than the 5-URL chunk (dropped URLs)? Dropped URLs are classified as transient failures and routed to the Tier 2 fallback actor.
 - What happens when a video has captions in non-English languages (e.g., Spanish/Portuguese auto-captions) but no English track in `availableLanguages`? It is classified as a permanent `no_transcript` failure and does NOT trigger Tier 2 fallback.
 - What happens when `creator-5` or `creator-6` is enabled in the future with `Pending Resolve%` placeholder metadata? On its first discovery run, the pipeline resolves and updates its real `display_name`, `handle`, and `uploads_playlist_id` while keeping `creator_slug` immutable.
 - What happens when a video is already in `creator_videos` (duplicate `external_video_id`)? Upsert/conflict handling preserves existing state without resetting already-processed (`transcribed`, `pending`, `approved`, `rejected`, `skipped_short`, `skipped_irrelevant`, `no_transcript`, `transcript_failed`) statuses; `transcript_failed` remains terminal (with `last_error` recorded) until manually reset to `discovered`.
@@ -106,7 +106,11 @@ As a platform operator, I want a cloud-hosted daily workflow with manual dispatc
   - Titles matching obvious non-training keywords (`gym bag`, `tiktokshop`, `emergency room`, `birthday`, `online coaching in`, case-insensitive) -> `skipped_irrelevant`
   - All other videos -> `discovered`
 - **FR-006 (Two-Tier Apify Transcript Waterfall)**: Transcript retrieval MUST:
-  - Call primary actor `seemuapps~youtube-transcript-scraper` in strict chunks of at most 10 URLs.
+  - Execute both `seemuapps~youtube-transcript-scraper` and `supreme_coder~youtube-transcript-scraper` via Apify's async run pattern (replacing `run-sync-get-dataset-items`):
+    - Start run: `POST https://api.apify.com/v2/acts/{actor_id}/runs` with `Authorization: Bearer` header.
+    - Poll run status: `GET https://api.apify.com/v2/actor-runs/{run_id}` every 5s up to 300s until status is in `{"SUCCEEDED", "FAILED", "TIMED-OUT", "ABORTED"}`.
+    - Read dataset items: ALWAYS call `GET https://api.apify.com/v2/actor-runs/{run_id}/dataset/items` even if the run status is `FAILED` or `TIMED-OUT`, so partial transcripts scraped before an uncaught exception are preserved.
+  - Call primary actor `seemuapps~youtube-transcript-scraper` in strict chunks of at most 5 URLs per run so long podcast episodes finish within the polling window.
   - Classify missing/disabled captions or missing English track in `availableLanguages` as permanent failures (`no_transcript`) and NEVER send them to Tier 2.
   - Route ONLY transient failures (HTTP error, timeout, proxy error, or dropped URLs) to fallback actor `supreme_coder~youtube-transcript-scraper` in batches of up to 25 URLs.
   - Normalize responses from both actors into an identical Pydantic transcript schema.
@@ -132,7 +136,7 @@ As a platform operator, I want a cloud-hosted daily workflow with manual dispatc
 - **SC-001**: Database migrations apply cleanly (`npx supabase db push`) and idempotently seed all 6 creators with exactly 1 active creator (`hypertrophy-academy`) and 5 inactive creators.
 - **SC-002**: 100% of Shorts (`<= 180` seconds) and title-matched non-training videos are filtered out prior to any transcript or LLM API call.
 - **SC-003**: 0% of permanent caption failures (`no_transcript`) trigger Tier 2 fallback calls, verified by unit tests.
-- **SC-004**: Automated unit test suite (`pytest`) achieves 100% pass rate covering 10-URL chunking, permanent vs. transient error routing, and identical Pydantic normalization across both transcript providers.
+- **SC-004**: Automated unit test suite (`pytest`) achieves 100% pass rate covering 5-URL chunking, async polling and partial dataset reads on `FAILED`/`TIMED-OUT`, permanent vs. transient error routing, and identical Pydantic normalization across both transcript providers.
 - **SC-005**: A manual 10-video `workflow_dispatch` smoke test completes end-to-end in the cloud, persists telemetry to `pipeline_runs`, and delivers a compact summary message to Discord.
 
 ## Assumptions
