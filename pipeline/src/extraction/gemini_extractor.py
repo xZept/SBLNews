@@ -18,8 +18,6 @@ GEMINI_EXTRACTION_MODEL = "gemini-3.5-flash-lite"
 MAX_TRANSCRIPT_CHARS = 60_000
 MAX_DESCRIPTION_CHARS = 2_500
 
-_CANONICAL_SLUG_SET: frozenset[str] = frozenset(CANONICAL_19_GUIDELINE_SLUGS)
-
 _DOI_URL_RE = re.compile(
     r"(?:https?://)?(?:dx\.)?doi\.org/(10\.\d{4,9}/[^\s\)\]>\"',;]+)",
     re.IGNORECASE,
@@ -38,7 +36,8 @@ SYSTEM_INSTRUCTION = (
     "1. summary_takeaway: 2-3 concise, original, non-verbatim sentences (20-650 chars) "
     "capturing the creator's core practical synthesis. Never quote transcript lines verbatim.\n"
     "2. extracted_claims: 1-8 concise, non-verbatim practical or mechanistic training claims "
-    "with evidence_context, each mapped to one of the 19 canonical variable_slug values.\n"
+    "with evidence_context, each mapped to one of the active guideline variable_slug values "
+    "listed in the prompt.\n"
     "3. limitations: 1-5 scope caveats, population boundaries, or evidence limitations.\n"
     "4. referenced_dois_or_pmids: only explicit DOIs or PubMed IDs cited or shown.\n"
     "5. cites_meta_analysis, cites_human_rct, is_trained_population: true only when explicitly "
@@ -57,16 +56,16 @@ class CreatorVideoExtractionResult(BaseModel):
     claims_search_text: str = ""
 
 
-def _resolve_active_slugs(guideline_baselines: Sequence[dict[str, Any]]) -> set[str]:
-    """Return active canonical slugs from baselines, falling back to all 19 canonical slugs."""
-    baseline_slugs = {
+def _resolve_active_slugs(guideline_baselines: Sequence[dict[str, Any]]) -> frozenset[str]:
+    """Return active guideline slugs from live baselines, falling back to default slugs if empty."""
+    baseline_slugs = frozenset(
         str(row["slug"]).strip()
         for row in guideline_baselines
         if isinstance(row, dict)
         and isinstance(row.get("slug"), str)
-        and str(row["slug"]).strip() in _CANONICAL_SLUG_SET
-    }
-    return baseline_slugs if baseline_slugs else set(_CANONICAL_SLUG_SET)
+        and str(row["slug"]).strip()
+    )
+    return baseline_slugs if baseline_slugs else frozenset(CANONICAL_19_GUIDELINE_SLUGS)
 
 
 def _clean_doi(raw_doi: str) -> str:
@@ -219,12 +218,16 @@ def validate_extraction_result(
 
 def _format_guideline_baselines(guideline_baselines: Sequence[dict[str, Any]]) -> str:
     if not guideline_baselines:
-        return "Canonical 19 Guideline Slugs:\n" + ", ".join(CANONICAL_19_GUIDELINE_SLUGS)
+        return "Active Guideline Slugs:\n" + ", ".join(CANONICAL_19_GUIDELINE_SLUGS)
 
     lines: list[str] = ["Current Published Guideline Baselines:"]
-    for row in guideline_baselines:
+    rows = sorted(
+        (row for row in guideline_baselines if isinstance(row, dict)),
+        key=lambda r: str(r.get("slug", "")).strip(),
+    )
+    for row in rows:
         slug = str(row.get("slug", "")).strip()
-        if slug not in _CANONICAL_SLUG_SET:
+        if not slug:
             continue
         hub = str(row.get("hub", "")).strip()
         grade = str(row.get("evidence_grade", "")).strip()
@@ -242,6 +245,7 @@ def _build_extraction_prompt(
     transcript_text: str,
     guideline_baselines: Sequence[dict[str, Any]],
 ) -> str:
+    active_slugs = sorted(_resolve_active_slugs(guideline_baselines))
     baselines_block = _format_guideline_baselines(guideline_baselines)
     description_snippet = video.description_text[:MAX_DESCRIPTION_CHARS].strip()
     transcript_snippet = transcript_text[:MAX_TRANSCRIPT_CHARS]
@@ -250,8 +254,8 @@ def _build_extraction_prompt(
         f"Creator: {video.creator_name}\n"
         f"Title: {video.title}\n"
         f"Published Date: {video.published_at.isoformat()}\n"
-        f"Canonical Slugs (use ONLY these for matched_guideline_slugs, variable_slug, and guideline_slug): "
-        f"{', '.join(CANONICAL_19_GUIDELINE_SLUGS)}\n\n"
+        f"Active Guideline Slugs (use ONLY these for matched_guideline_slugs, variable_slug, and guideline_slug): "
+        f"{', '.join(active_slugs)}\n\n"
         f"{baselines_block}\n\n"
         f"Video Description:\n{description_snippet}\n\n"
         f"Transcript (process in-memory; synthesize non-verbatim only):\n{transcript_snippet}"

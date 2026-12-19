@@ -230,8 +230,8 @@ def _assert_explicit_postgrest_projection(calls: list[RecordedRequest]) -> None:
             )
 
 
-def test_gemini_schema_validation_and_canonical_slugs() -> None:
-    """Validate actionable vs non-actionable invariants and strict 19-slug enforcement."""
+def test_gemini_schema_validation_and_dynamic_slug_syntax() -> None:
+    """Validate actionable vs non-actionable invariants and dynamic slug syntax rules."""
     valid_actionable = GeminiVideoExtraction.model_validate(_actionable_gemini_payload())
     assert valid_actionable.is_actionable_training_advice is True
     assert len(valid_actionable.extracted_claims) == 2
@@ -241,9 +241,46 @@ def test_gemini_schema_validation_and_canonical_slugs() -> None:
     assert valid_non_actionable.is_actionable_training_advice is False
     assert valid_non_actionable.extracted_claims == []
 
-    # Non-canonical slug must be rejected.
+    # Live/custom SBL slugs with valid slug syntax must be accepted by Pydantic.
+    custom_slugs = [
+        "periodization-training-blocks",
+        "range-of-motion-lengthened-partials",
+        "tempo-eccentric-control",
+        "progressive-overload-methods",
+        "warm-up-ramp-up-sets",
+        "sleep-stress-management",
+    ]
+    custom_payload = _actionable_gemini_payload()
+    custom_payload["matched_guideline_slugs"] = custom_slugs
+    custom_payload["extracted_claims"] = [
+        {
+            "claim": f"Valid structured training claim for {slug}.",
+            "variable_slug": slug,
+            "evidence_context": "Synthesized from resistance-training literature.",
+        }
+        for slug in custom_slugs
+    ]
+    custom_payload["proposed_guideline_diffs"] = [
+        {
+            "guideline_slug": "range-of-motion-lengthened-partials",
+            "drift_type": "update_proposal",
+            "drift_rationale": "New trial highlights benefits of lengthened partials for hypertrophy.",
+            "supporting_claims": [
+                "Valid structured training claim for range-of-motion-lengthened-partials."
+            ],
+            "proposed_practical_prescription": "Emphasize controlled lengthened-range loading.",
+            "proposed_consensus_summary": None,
+            "proposed_evidence_grade": "B",
+        }
+    ]
+    valid_custom = GeminiVideoExtraction.model_validate(custom_payload)
+    assert valid_custom.matched_guideline_slugs == custom_slugs
+    assert [c.variable_slug for c in valid_custom.extracted_claims] == custom_slugs
+    assert valid_custom.proposed_guideline_diffs[0].guideline_slug == "range-of-motion-lengthened-partials"
+
+    # Malformed slug syntax must be rejected.
     bad_slug_payload = _actionable_gemini_payload()
-    bad_slug_payload["extracted_claims"][0]["variable_slug"] = "not-a-canonical-slug"
+    bad_slug_payload["extracted_claims"][0]["variable_slug"] = "Not A Valid Slug!"
     with pytest.raises(ValidationError):
         GeminiVideoExtraction.model_validate(bad_slug_payload)
 
@@ -252,6 +289,116 @@ def test_gemini_schema_validation_and_canonical_slugs() -> None:
     bad_non_actionable["extracted_claims"] = _actionable_gemini_payload()["extracted_claims"][:1]
     with pytest.raises(ValidationError):
         GeminiVideoExtraction.model_validate(bad_non_actionable)
+
+
+def test_extract_video_with_gemini_uses_live_guidelines_and_drops_unrecognized_slugs() -> None:
+    """Verify prompt injects live/new SBL slugs and post-extraction filters out unrecognized slugs."""
+    new_sbl_slugs = [
+        "periodization-training-blocks",
+        "range-of-motion-lengthened-partials",
+        "tempo-eccentric-control",
+        "progressive-overload-methods",
+        "warm-up-ramp-up-sets",
+        "sleep-stress-management",
+    ]
+    live_guidelines = [
+        ingest_apify.GuidelineRow(
+            id=f"00000000-0000-0000-0000-00000000000{i}",
+            slug=slug,
+            hub="Program Design & Volume",
+            variable_name=slug.replace("-", " ").title(),
+            evidence_grade="B",
+            consensus_summary=f"Baseline summary for {slug}.",
+            practical_prescription=f"Practical guidance for {slug}.",
+        )
+        for i, slug in enumerate(new_sbl_slugs)
+    ]
+    video = ingest_apify.CreatorVideoRow(
+        id="vid-live-slugs",
+        creator_id="11111111-1111-1111-1111-111111111111",
+        external_video_id="liveslug001",
+        title="Lengthened Partials and Tempo Control",
+        description="Covering all 6 new training variables.",
+        published_at="2026-12-19T12:00:00Z",
+        duration_seconds=600,
+    )
+
+    assert "19 canonical" not in ingest_apify.SYSTEM_INSTRUCTION.lower()
+    prompt = ingest_apify._build_extraction_prompt(
+        video, "Hypertrophy Academy", "Sample transcript text.", live_guidelines
+    )
+    assert "19 canonical" not in prompt.lower()
+    for slug in new_sbl_slugs:
+        assert slug in prompt
+
+    gemini_payload = {
+        "is_actionable_training_advice": True,
+        "references_visual_context": False,
+        "primary_hub": "Execution, Selection & Intensity",
+        "summary_takeaway": (
+            "Controlling eccentric tempo and utilizing lengthened partials across periodized "
+            "blocks can enhance hypertrophy when paired with adequate sleep and warm-up sets."
+        ),
+        "extracted_claims": [
+            {
+                "claim": f"Actionable evidence-based guidance for {slug}.",
+                "variable_slug": slug,
+                "evidence_context": "Supported by recent hypertrophy research.",
+            }
+            for slug in new_sbl_slugs
+        ]
+        + [
+            {
+                "claim": "Hallucinated variable claim not present in live guidelines.",
+                "variable_slug": "unrecognized-hallucinated-slug",
+                "evidence_context": "Should be dropped cleanly.",
+            }
+        ],
+        "limitations": ["Applies to resistance-trained adults."],
+        "matched_guideline_slugs": new_sbl_slugs + ["unrecognized-hallucinated-slug"],
+        "cites_meta_analysis": False,
+        "cites_human_rct": True,
+        "is_trained_population": True,
+        "referenced_dois_or_pmids": [],
+        "proposed_guideline_diffs": [
+            {
+                "guideline_slug": "tempo-eccentric-control",
+                "drift_type": "update_proposal",
+                "drift_rationale": "Refines controlled eccentric cadence guidance.",
+                "supporting_claims": ["Actionable evidence-based guidance for tempo-eccentric-control."],
+            },
+            {
+                "guideline_slug": "unrecognized-hallucinated-slug",
+                "drift_type": "conflict_detected",
+                "drift_rationale": "Should be dropped because slug is not in live guidelines.",
+                "supporting_claims": ["Hallucinated variable claim not present in live guidelines."],
+            },
+        ],
+    }
+
+    captured_requests: list[RecordedRequest] = []
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        captured_requests.append(req)
+        return FakeResponse(
+            200,
+            {"candidates": [{"content": {"parts": [{"text": json.dumps(gemini_payload)}]}}]},
+        )
+
+    extraction = ingest_apify.extract_video_with_gemini(
+        session=FakeSession(handler),  # type: ignore[arg-type]
+        api_key="gemini-test-key",
+        video=video,
+        creator_name="Hypertrophy Academy",
+        transcript_text="Sample transcript text.",
+        guidelines=live_guidelines,
+        sleep_fn=lambda _: None,
+    )
+
+    assert len(captured_requests) == 1
+    assert extraction.matched_guideline_slugs == new_sbl_slugs
+    assert [c.variable_slug for c in extraction.extracted_claims] == new_sbl_slugs
+    assert [d.guideline_slug for d in extraction.proposed_guideline_diffs] == ["tempo-eccentric-control"]
 
 
 def test_actionable_vs_non_actionable_routing_and_zero_transcript_leakage() -> None:

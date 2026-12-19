@@ -102,6 +102,21 @@ export function formatGuidelineSlug(slug: string): string {
     .join(" ");
 }
 
+/**
+ * Resolves a canonical guideline display label from the slug lookup map,
+ * falling back to title-casing the slug when missing or empty.
+ */
+export function resolveGuidelineLabel(
+  slug: string,
+  nameBySlug?: Readonly<Record<string, string>>
+): string {
+  const canonical = nameBySlug?.[slug]?.trim();
+  if (canonical) {
+    return canonical;
+  }
+  return formatGuidelineSlug(slug);
+}
+
 export interface StudyEmblemConfig {
   bgClassName: string;
   icon: PixelEmblemIcon;

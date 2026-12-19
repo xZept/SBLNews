@@ -274,11 +274,80 @@ export const DeleteGuidelineVariableSchema = z.object({
   guidelineId: z.string().uuid("Invalid guideline ID"),
 });
 
+export const BulkModerateStudiesSchema = z.object({
+  studyIds: z
+    .array(z.string().uuid("Invalid study ID"))
+    .min(1, "Select at least one video to moderate")
+    .max(50, "You can moderate at most 50 videos at a time")
+    .refine(
+      (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
+      "Study IDs must be unique"
+    ),
+  decision: z.enum(["published", "rejected"]),
+});
+
+const YOUTUBE_CHANNEL_ID_RE = /^UC[A-Za-z0-9_-]{22}$/;
+const YOUTUBE_HANDLE_RE = /^@[A-Za-z0-9._-]{1,100}$/;
+
+export const CreateCuratedChannelSchema = z.object({
+  channelId: z
+    .string()
+    .trim()
+    .regex(
+      YOUTUBE_CHANNEL_ID_RE,
+      "Channel ID must start with UC followed by 22 characters"
+    ),
+  displayName: z
+    .string()
+    .trim()
+    .min(1, "Display name is required")
+    .max(120, "Display name cannot exceed 120 characters"),
+  handle: z
+    .string()
+    .trim()
+    .regex(
+      YOUTUBE_HANDLE_RE,
+      "Handle must start with @ and contain 1 to 100 valid characters"
+    ),
+  isActive: z.boolean().default(true),
+});
+
+export const UpdateCuratedChannelSchema = z.object({
+  channelId: z
+    .string()
+    .trim()
+    .regex(
+      YOUTUBE_CHANNEL_ID_RE,
+      "Channel ID must start with UC followed by 22 characters"
+    ),
+  displayName: z
+    .string()
+    .trim()
+    .min(1, "Display name is required")
+    .max(120, "Display name cannot exceed 120 characters"),
+  handle: z
+    .string()
+    .trim()
+    .regex(
+      YOUTUBE_HANDLE_RE,
+      "Handle must start with @ and contain 1 to 100 valid characters"
+    )
+    .optional(),
+  isActive: z.boolean().optional(),
+});
+
 export type ResearchAnchorInput = z.infer<typeof ResearchAnchorInputSchema>;
 export type SubmitCreatorVideoUrlInput = z.infer<
   typeof SubmitCreatorVideoUrlSchema
 >;
 export type ModerateStudyInput = z.infer<typeof ModerateStudySchema>;
+export type BulkModerateStudiesInput = z.infer<typeof BulkModerateStudiesSchema>;
+export type CreateCuratedChannelInput = z.infer<
+  typeof CreateCuratedChannelSchema
+>;
+export type UpdateCuratedChannelInput = z.infer<
+  typeof UpdateCuratedChannelSchema
+>;
 export type ResolveConsensusDriftInput = z.infer<
   typeof ResolveConsensusDriftSchema
 >;

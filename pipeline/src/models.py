@@ -113,7 +113,7 @@ class CreatorVideoExtractionSchema(BaseModel):
     )
     matched_guideline_slugs: list[GuidelineSlugStr] = Field(
         default_factory=list,
-        description="Canonical 19-variable training slugs directly addressed by this video.",
+        description="Active guideline variable slugs directly addressed by this video.",
     )
     cites_meta_analysis: bool = Field(
         default=False,

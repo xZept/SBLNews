@@ -146,6 +146,14 @@ export function AiSearchWorkspace({
     return guidelines.filter((g) => g.hub === hub);
   }, [guidelines, hub]);
 
+  const guidelineNameBySlug = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const g of guidelines) {
+      map[g.slug] = g.variable_name;
+    }
+    return map;
+  }, [guidelines]);
+
   React.useEffect(() => {
     if (authLoading || !profile || quota !== null) {
       return;
@@ -609,7 +617,7 @@ export function AiSearchWorkspace({
                 onChange={(e) => setGuidelineSlug(e.target.value)}
                 className="flex h-10 w-full rounded-md border-2 border-border bg-surface px-3 py-2 font-sans text-sm text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
               >
-                <option value="">All 19 Variables</option>
+                <option value="">All {guidelines.length} Variables</option>
                 {visibleGuidelines.map((g) => (
                   <option key={g.slug} value={g.slug}>
                     {g.variable_name}
@@ -700,6 +708,7 @@ export function AiSearchWorkspace({
           tierUsed={synthesis.tierUsed}
           emptyMessage={synthesis.emptyMessage}
           errorMessage={synthesis.errorMessage}
+          guidelineNameBySlug={guidelineNameBySlug}
           onRetry={
             synthesis.canRetry
               ? () => void runAiSynthesis(synthesis.submittedQuery || query)

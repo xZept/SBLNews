@@ -1,13 +1,16 @@
 import { ShieldCheck } from "@/components/ui/pixel-icons";
 import { ConsensusDriftCard } from "@/components/admin/consensus-drift-card";
+import { CuratedChannelsPanel } from "@/components/admin/curated-channels-panel";
 import { ManualVideoSubmissionForm } from "@/components/admin/manual-video-submission-form";
 import { PendingStudiesTable } from "@/components/admin/pending-studies-table";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import {
   fetchMonthlyCaptionCreditUsage,
+  getAdminCuratedChannels,
   getPendingReviewQueue,
 } from "@/lib/queries/admin";
+import { getLivingGuidelines } from "@/lib/queries/guidelines";
 import type { VideoIngestionStatusType } from "@/lib/queries/projections";
 import { requireAdminPage } from "@/lib/supabase/admin-guard";
 
@@ -31,10 +34,23 @@ function getLedgerStatusBadgeVariant(
 
 export default async function AdminReviewPage() {
   const { profile } = await requireAdminPage();
-  const [{ pendingStudies, pendingAlerts }, creditUsage] = await Promise.all([
+  const [
+    { pendingStudies, pendingAlerts },
+    creditUsage,
+    curatedChannels,
+    guidelines,
+  ] = await Promise.all([
     getPendingReviewQueue(),
     fetchMonthlyCaptionCreditUsage(),
+    getAdminCuratedChannels(),
+    getLivingGuidelines(),
   ]);
+
+  const guidelineCount = guidelines.length;
+  const guidelineNameBySlug: Record<string, string> = {};
+  for (const guideline of guidelines) {
+    guidelineNameBySlug[guideline.slug] = guideline.variable_name;
+  }
 
   const usagePercent = Math.min(
     100,
@@ -58,9 +74,9 @@ export default async function AdminReviewPage() {
         </div>
         <p className="max-w-[72ch] text-sm text-muted">
           Human-in-the-loop (HITL) governance queue. Submit ad-hoc long-form
-          creator videos, monitor monthly native-caption credits, resolve
-          19-variable Consensus Drift diffs, and moderate pending creator
-          videos.
+          creator videos, monitor monthly transcript credits, manage curated
+          channels, resolve {guidelineCount}-variable Consensus Drift diffs, and
+          moderate pending creator videos.
         </p>
       </header>
 
@@ -72,9 +88,22 @@ export default async function AdminReviewPage() {
           >
             MANUAL CREATOR VIDEO SUBMISSION
           </h2>
-          <Badge variant="muted">Native Captions Only</Badge>
+          <Badge variant="muted">Pipeline Transcripts</Badge>
         </div>
         <ManualVideoSubmissionForm />
+      </section>
+
+      <section aria-labelledby="curated-channels-heading" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            id="curated-channels-heading"
+            className="font-pixel text-sm font-bold uppercase tracking-wider text-ink"
+          >
+            CURATED CHANNELS
+          </h2>
+          <Badge variant="muted">{curatedChannels.length} Registered</Badge>
+        </div>
+        <CuratedChannelsPanel initialChannels={curatedChannels} />
       </section>
 
       <section aria-labelledby="caption-credits-heading" className="space-y-4">
@@ -99,7 +128,7 @@ export default async function AdminReviewPage() {
         <Card className="space-y-4 p-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between font-mono text-xs text-muted">
-              <span>Supadata Native-Only Monthly Budget</span>
+              <span>Monthly Pipeline Transcript Budget</span>
               <span className="font-semibold text-ink">{usagePercent}%</span>
             </div>
             <div
@@ -138,7 +167,11 @@ export default async function AdminReviewPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-2 font-mono">
-                      <Badge variant="muted">{attempt.source}</Badge>
+                      <Badge variant="muted">
+                        {attempt.source === "scheduled_rss"
+                          ? "Scheduled Pipeline"
+                          : "Manual Admin"}
+                      </Badge>
                       <Badge
                         variant={getLedgerStatusBadgeVariant(attempt.status)}
                       >
@@ -197,7 +230,10 @@ export default async function AdminReviewPage() {
           </Badge>
         </div>
 
-        <PendingStudiesTable studies={pendingStudies} />
+        <PendingStudiesTable
+          studies={pendingStudies}
+          guidelineNameBySlug={guidelineNameBySlug}
+        />
       </section>
     </div>
   );

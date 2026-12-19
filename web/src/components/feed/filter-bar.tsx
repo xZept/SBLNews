@@ -6,7 +6,7 @@ import {
   useFeedFilter,
   type GuidelineFilterOption,
 } from "@/components/feed/feed-filter-context";
-import { Search, TerminalCrystal } from "@/components/ui/pixel-icons";
+import { RotateCcw, Search, TerminalCrystal } from "@/components/ui/pixel-icons";
 import { useAccountProfile } from "@/components/layout/account-profile-provider";
 import {
   AskAiOAuthPrompt,
@@ -137,7 +137,27 @@ export function FilterBar({
     return activeGuidelines.filter((g) => g.hub === activeHub);
   }, [activeGuidelines, activeHub]);
 
-  const [searchQuery, setSearchQuery] = React.useState("");
+  const searchQuery = filterCtx.searchQuery;
+  const setSearchQuery = filterCtx.setSearchQuery;
+  const hasActiveFilters =
+    filterCtx.hasActiveFilters ||
+    activeHub !== "all" ||
+    activeGuidelineSlug !== "all" ||
+    activeChannelId !== "all" ||
+    activeResearchAnchoredOnly ||
+    activeTrainedOnly ||
+    searchQuery.trim().length > 0;
+
+  function handleClearFilters() {
+    filterCtx.resetFilters();
+    onTabChange?.("daily");
+    onHubChange?.("all");
+    onGuidelineSlugChange?.("all");
+    onChannelIdChange?.("all");
+    onResearchAnchoredOnlyChange?.(false);
+    onTrainedOnlyChange?.(false);
+  }
+
   const [oauthPromptOpen, setOauthPromptOpen] = React.useState(false);
   const [validationError, setValidationError] = React.useState<string | null>(
     null
@@ -353,6 +373,17 @@ export function FilterBar({
                   {activeTrainedOnly ? "✓ Trained Focus" : "Trained Focus"}
                 </span>
               </button>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="inline-flex items-center gap-1.5 rounded-sm border-2 border-border bg-surface px-3 py-1.5 font-mono text-xs font-bold text-ink shadow-control transition-transform duration-75 hover:bg-accent hover:text-accent-ink active:translate-x-[2px] active:translate-y-[2px] active:shadow-none cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Clear filters</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -437,7 +468,7 @@ export function FilterBar({
                     }
                     className="min-w-0 flex-1 rounded-sm border-[1.5px] border-border bg-canvas px-2.5 py-1.5 font-mono text-xs font-semibold text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
                   >
-                    <option value="all">All 19 Variables</option>
+                    <option value="all">All {visibleGuidelines.length} Variables</option>
                     {visibleGuidelines.map((g) => (
                       <option key={g.slug} value={g.slug}>
                         {g.variable_name}

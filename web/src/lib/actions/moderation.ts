@@ -4,26 +4,53 @@ import { revalidatePath } from "next/cache";
 import { AdminAuthError, assertAdmin } from "@/lib/supabase/admin-guard";
 import { ingestManualCreatorVideoUrl } from "@/lib/ingestion/manual-youtube-ingest";
 import type {
+  AdminCuratedChannel,
   GuidelineChangelogEntry,
   ResearchAnchor,
 } from "@/lib/queries/projections";
 import {
+  BulkModerateStudiesSchema,
+  CreateCuratedChannelSchema,
   CreateGuidelineVariableSchema,
   DeleteGuidelineVariableSchema,
   ModerateStudySchema,
   ResolveConsensusDriftSchema,
   SubmitCreatorVideoUrlSchema,
+  UpdateCuratedChannelSchema,
   UpdateGuidelineVariableSchema,
   mergePrimaryAnchorStudy,
   slugifyGuidelineVariableName,
+  type BulkModerateStudiesInput,
+  type CreateCuratedChannelInput,
   type CreateGuidelineVariableInput,
   type DeleteGuidelineVariableInput,
   type ModerateStudyInput,
   type ResearchAnchorInput,
   type ResolveConsensusDriftInput,
   type SubmitCreatorVideoUrlInput,
+  type UpdateCuratedChannelInput,
   type UpdateGuidelineVariableInput,
 } from "@/lib/validations/moderation";
+
+export type BulkModerationActionResult =
+  | {
+      ok: true;
+      decision: "published" | "rejected";
+      totalRequested: number;
+      succeededIds: string[];
+      failedItems: Array<{
+        studyId: string;
+        error: string;
+      }>;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+export type CuratedChannelActionResult =
+  | { ok: true; channel: AdminCuratedChannel; message: string }
+  | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 export type ModerationActionResult =
   | { ok: true; message: string; slug?: string }
@@ -681,5 +708,316 @@ export async function deleteGuidelineVariableAction(
     ok: true,
     message: "Indexed variable deleted from Living Evidence Matrix.",
     slug: deleted.slug as string,
+  };
+}
+
+export async function bulkModerateStudiesAction(
+  input: BulkModerateStudiesInput
+): Promise<BulkModerationActionResult> {
+  let adminCtx;
+  try {
+    adminCtx = await assertAdmin();
+  } catch (err) {
+    const authErr = mapAuthError(err);
+    return {
+      ok: false,
+      error: authErr.ok ? "Administrator privileges required." : authErr.message,
+    };
+  }
+
+  const parsed = BulkModerateStudiesSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error:
+        parsed.error.issues[0]?.message ?? "Invalid bulk moderation request",
+    };
+  }
+
+  const { decision } = parsed.data;
+  const uniqueIds = Array.from(new Set(parsed.data.studyIds));
+  const succeededIds: string[] = [];
+  const failedItems: Array<{ studyId: string; error: string }> = [];
+
+  for (const studyId of uniqueIds) {
+    const { data, error } = await adminCtx.supabase
+      .from("studies")
+      .update({ publication_status: decision })
+      .eq("id", studyId)
+      .eq("publication_status", "pending")
+      .select("id");
+
+    if (error) {
+      failedItems.push({
+        studyId,
+        error: error.message || "Database error updating video.",
+      });
+      continue;
+    }
+
+    if (!data || data.length === 0) {
+      failedItems.push({
+        studyId,
+        error: "Video is no longer pending.",
+      });
+      continue;
+    }
+
+    succeededIds.push(studyId);
+  }
+
+  if (succeededIds.length > 0) {
+    revalidatePath("/");
+    revalidatePath("/search");
+    revalidatePath("/admin/review");
+    for (const id of succeededIds) {
+      revalidatePath(`/study/${id}`);
+    }
+  }
+
+  return {
+    ok: true,
+    decision,
+    totalRequested: uniqueIds.length,
+    succeededIds,
+    failedItems,
+  };
+}
+
+interface SyncedChannelRpcRow {
+  channel_id: string;
+  display_name: string;
+  handle: string;
+  creator_slug: string | null;
+  is_active: boolean;
+  updated_at: string;
+}
+
+function deriveCreatorSlug(
+  displayName: string,
+  handle: string,
+  channelId: string
+): string {
+  const slugify = (raw: string) =>
+    raw
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60)
+      .replace(/-+$/, "");
+
+  const fromName = slugify(displayName);
+  if (fromName.length >= 2) {
+    return fromName;
+  }
+
+  const fromHandle = slugify(handle.replace(/^@+/, ""));
+  if (fromHandle.length >= 2) {
+    return fromHandle;
+  }
+
+  const suffix = channelId
+    .slice(-6)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  return `channel-${suffix || "ch"}`;
+}
+
+function mapZodFieldErrors(
+  issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>
+): Record<string, string> {
+  const fieldErrors: Record<string, string> = {};
+  for (const issue of issues) {
+    const key = issue.path[0];
+    if (typeof key === "string" && !fieldErrors[key]) {
+      fieldErrors[key] = issue.message;
+    }
+  }
+  return fieldErrors;
+}
+
+function mapChannelRpcError(error: {
+  code?: string;
+  message?: string;
+}): CuratedChannelActionResult {
+  const code = error.code ?? "";
+  const message = error.message ?? "";
+
+  if (code === "23505") {
+    if (message.toLowerCase().includes("handle")) {
+      return {
+        ok: false,
+        error: "Channel handle already exists.",
+        fieldErrors: { handle: "Channel handle already exists." },
+      };
+    }
+    return {
+      ok: false,
+      error: "Channel ID already exists.",
+      fieldErrors: { channelId: "Channel ID already exists." },
+    };
+  }
+
+  if (code === "P0002") {
+    return {
+      ok: false,
+      error: message || "Curated channel not found.",
+    };
+  }
+
+  if (code === "42501") {
+    return {
+      ok: false,
+      error: "Administrator privileges required.",
+    };
+  }
+
+  return {
+    ok: false,
+    error: message || "Failed to save curated channel.",
+  };
+}
+
+function extractFirstRpcRow(data: unknown): SyncedChannelRpcRow | null {
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row || typeof row !== "object") {
+    return null;
+  }
+  return row as SyncedChannelRpcRow;
+}
+
+export async function createCuratedChannelAction(
+  input: CreateCuratedChannelInput
+): Promise<CuratedChannelActionResult> {
+  let adminCtx;
+  try {
+    adminCtx = await assertAdmin();
+  } catch (err) {
+    const authErr = mapAuthError(err);
+    return {
+      ok: false,
+      error: authErr.ok ? "Administrator privileges required." : authErr.message,
+    };
+  }
+
+  const parsed = CreateCuratedChannelSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error:
+        parsed.error.issues[0]?.message ?? "Invalid curated channel input.",
+      fieldErrors: mapZodFieldErrors(parsed.error.issues),
+    };
+  }
+
+  const { channelId, displayName, handle, isActive } = parsed.data;
+  const creatorSlug = deriveCreatorSlug(displayName, handle, channelId);
+
+  const { data, error } = await adminCtx.supabase.rpc(
+    "create_curated_channel_sync",
+    {
+      p_channel_id: channelId,
+      p_display_name: displayName,
+      p_handle: handle,
+      p_creator_slug: creatorSlug,
+      p_is_active: isActive,
+    }
+  );
+
+  if (error) {
+    return mapChannelRpcError(error);
+  }
+
+  const row = extractFirstRpcRow(data);
+  if (!row) {
+    return {
+      ok: false,
+      error: "Failed to create curated channel.",
+    };
+  }
+
+  revalidatePath("/");
+  revalidatePath("/search");
+  revalidatePath("/admin/review");
+
+  return {
+    ok: true,
+    channel: {
+      channel_id: row.channel_id,
+      display_name: row.display_name,
+      handle: row.handle,
+      creator_slug: row.creator_slug,
+      is_active: row.is_active,
+      is_synced: true,
+      updated_at: row.updated_at,
+    },
+    message: "Curated channel created and synced.",
+  };
+}
+
+export async function updateCuratedChannelAction(
+  input: UpdateCuratedChannelInput
+): Promise<CuratedChannelActionResult> {
+  let adminCtx;
+  try {
+    adminCtx = await assertAdmin();
+  } catch (err) {
+    const authErr = mapAuthError(err);
+    return {
+      ok: false,
+      error: authErr.ok ? "Administrator privileges required." : authErr.message,
+    };
+  }
+
+  const parsed = UpdateCuratedChannelSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error:
+        parsed.error.issues[0]?.message ?? "Invalid curated channel update.",
+      fieldErrors: mapZodFieldErrors(parsed.error.issues),
+    };
+  }
+
+  const { channelId, displayName, handle, isActive } = parsed.data;
+
+  const { data, error } = await adminCtx.supabase.rpc(
+    "update_curated_channel_sync",
+    {
+      p_channel_id: channelId,
+      p_display_name: displayName,
+      p_handle: handle ?? null,
+      p_is_active: isActive ?? null,
+    }
+  );
+
+  if (error) {
+    return mapChannelRpcError(error);
+  }
+
+  const row = extractFirstRpcRow(data);
+  if (!row) {
+    return {
+      ok: false,
+      error: "Failed to update curated channel.",
+    };
+  }
+
+  revalidatePath("/");
+  revalidatePath("/search");
+  revalidatePath("/admin/review");
+
+  return {
+    ok: true,
+    channel: {
+      channel_id: row.channel_id,
+      display_name: row.display_name,
+      handle: row.handle,
+      creator_slug: row.creator_slug,
+      is_active: row.is_active,
+      is_synced: true,
+      updated_at: row.updated_at,
+    },
+    message: "Curated channel updated and synced.",
   };
 }

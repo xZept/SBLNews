@@ -333,4 +333,54 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     expect(src).toContain("researchAnchoredOnly: activeResearchAnchoredOnly");
     expect(src).toContain("trainedOnly: activeTrainedOnly");
   });
+
+  it("renders dynamic variable count instead of hardcoded 19", () => {
+    const sampleGuidelines = [
+      {
+        slug: "weekly-set-volume",
+        variable_name: "Weekly Set Volume",
+        hub: "Program Design & Volume" as const,
+      },
+      {
+        slug: "range-of-motion",
+        variable_name: "Range of Motion",
+        hub: "Execution, Selection & Intensity" as const,
+      },
+      {
+        slug: "sleep-duration",
+        variable_name: "Sleep Duration",
+        hub: "Recovery, Nutrition & Progress" as const,
+      },
+    ];
+
+    const html = renderFilterBar({ guidelines: sampleGuidelines });
+    expect(html).toContain("All 3 Variables");
+    expect(html).not.toContain("All 19 Variables");
+  });
+
+  it("shows Clear filters button ONLY when filters are active", () => {
+    const inactiveHtml = renderFilterBar({
+      hub: "all",
+      guidelineSlug: "all",
+      channelId: "all",
+      researchAnchoredOnly: false,
+      trainedOnly: false,
+    });
+    expect(inactiveHtml).not.toContain("Clear filters");
+
+    const activeHubHtml = renderFilterBar({ hub: "Program Design & Volume" });
+    expect(activeHubHtml).toContain("Clear filters");
+
+    const activeResearchHtml = renderFilterBar({ researchAnchoredOnly: true });
+    expect(activeResearchHtml).toContain("Clear filters");
+
+    const activeSearchContextHtml = renderToStaticMarkup(
+      React.createElement(
+        FeedFilterProvider,
+        { initialSearchQuery: "hypertrophy" },
+        React.createElement(FilterBar, { mode: "filters-only" })
+      )
+    );
+    expect(activeSearchContextHtml).toContain("Clear filters");
+  });
 });

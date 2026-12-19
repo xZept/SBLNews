@@ -199,6 +199,16 @@ export interface CuratedChannel {
   consecutive_failures: number;
 }
 
+export interface AdminCuratedChannel {
+  channel_id: string;
+  display_name: string;
+  handle: string;
+  creator_slug: string | null;
+  is_active: boolean;
+  is_synced: boolean;
+  updated_at: string;
+}
+
 export interface Profile {
   id: string;
   display_name: string;

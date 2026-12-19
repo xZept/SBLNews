@@ -1,6 +1,7 @@
 import { assertAdmin } from "@/lib/supabase/admin-guard";
 import {
   STUDY_SUMMARY_COLUMNS,
+  type AdminCuratedChannel,
   type ConsensusDriftAlert,
   type ExtractedClaim,
   type Guideline,
@@ -318,4 +319,105 @@ export async function fetchMonthlyCaptionCreditUsage(): Promise<MonthlyCaptionCr
     cap,
     recentAttempts: (attemptsRes.data ?? []) as VideoIngestionLedgerItem[],
   };
+}
+
+interface CuratedChannelRow {
+  channel_id: string;
+  display_name: string;
+  is_active: boolean;
+  updated_at: string;
+}
+
+interface CreatorRow {
+  youtube_channel_id: string;
+  creator_slug: string;
+  display_name: string;
+  handle: string;
+  is_active: boolean;
+  updated_at: string;
+}
+
+/**
+ * Fetches curated channels merged with pipeline creators so admins can see
+ * synchronized state (`is_synced`) across `public.curated_channels` and
+ * `public.creators`. Enforces server-side admin RBAC.
+ */
+export async function getAdminCuratedChannels(): Promise<AdminCuratedChannel[]> {
+  const { supabase } = await assertAdmin();
+
+  const [curatedRes, creatorsRes] = await Promise.all([
+    supabase
+      .from("curated_channels")
+      .select("channel_id, display_name, is_active, updated_at")
+      .order("display_name", { ascending: true }),
+    supabase
+      .from("creators")
+      .select(
+        "youtube_channel_id, creator_slug, display_name, handle, is_active, updated_at"
+      )
+      .order("display_name", { ascending: true }),
+  ]);
+
+  if (curatedRes.error) {
+    console.error(
+      "Error fetching admin curated_channels:",
+      curatedRes.error.message
+    );
+  }
+  if (creatorsRes.error) {
+    console.error("Error fetching admin creators:", creatorsRes.error.message);
+  }
+
+  const curatedRows = (curatedRes.data ?? []) as CuratedChannelRow[];
+  const creatorRows = (creatorsRes.data ?? []) as CreatorRow[];
+
+  const creatorsByChannelId = new Map<string, CreatorRow>();
+  for (const creator of creatorRows) {
+    creatorsByChannelId.set(creator.youtube_channel_id, creator);
+  }
+
+  const merged: AdminCuratedChannel[] = [];
+  const seenChannelIds = new Set<string>();
+
+  for (const cc of curatedRows) {
+    seenChannelIds.add(cc.channel_id);
+    const creator = creatorsByChannelId.get(cc.channel_id);
+    const isSynced = Boolean(
+      creator &&
+        creator.display_name === cc.display_name &&
+        creator.is_active === cc.is_active
+    );
+    const updatedAt =
+      creator && creator.updated_at > cc.updated_at
+        ? creator.updated_at
+        : cc.updated_at;
+
+    merged.push({
+      channel_id: cc.channel_id,
+      display_name: cc.display_name,
+      handle: creator?.handle ?? "",
+      creator_slug: creator?.creator_slug ?? null,
+      is_active: cc.is_active,
+      is_synced: isSynced,
+      updated_at: updatedAt,
+    });
+  }
+
+  for (const creator of creatorRows) {
+    if (seenChannelIds.has(creator.youtube_channel_id)) {
+      continue;
+    }
+    merged.push({
+      channel_id: creator.youtube_channel_id,
+      display_name: creator.display_name,
+      handle: creator.handle,
+      creator_slug: creator.creator_slug,
+      is_active: creator.is_active,
+      is_synced: false,
+      updated_at: creator.updated_at,
+    });
+  }
+
+  merged.sort((a, b) => a.display_name.localeCompare(b.display_name));
+  return merged;
 }

@@ -9,22 +9,22 @@ export const dynamic = "force-static";
 const PIPELINE_GUARDS = [
   {
     control: "YouTube Allowlist",
-    rule: "6 curated evidence-based channels via UULF long-form RSS feeds",
+    rule: "Curated evidence-based channels via YouTube Data API v3 discovery",
     variant: "meta" as const,
   },
   {
     control: "Shorts Exclusion",
-    rule: "Any /shorts/ URL is deterministically rejected at fetch time",
+    rule: "Any Short (<= 180s or /shorts/ URL) is deterministically rejected",
     variant: "abstract" as const,
   },
   {
-    control: "Caption Mode",
-    rule: "Supadata pinned to mode=native (AI generation modes forbidden)",
+    control: "Transcript Pipeline",
+    rule: "Two-tier free-tier transcript waterfall (zero paid AI STT)",
     variant: "fulltext" as const,
   },
   {
-    control: "Monthly Credit Cap",
-    rule: "Atomic PostgreSQL ledger enforces < 100 credits/month (default 95)",
+    control: "Zero Public Transcripts",
+    rule: "Raw transcripts are internal-only and never exposed to clients",
     variant: "trained" as const,
   },
 ];
@@ -41,10 +41,10 @@ export default function MethodologyPage() {
           <Badge variant="accent">STATIC SPEC</Badge>
         </div>
         <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
-          SBL News separates curated creator video ingestion, ephemeral native
-          caption extraction, deterministic hybrid retrieval, and human-governed
-          training guidelines. Every ingested video, search citation, and
-          guideline update follows explicit, auditable rules.
+          SBL News separates curated creator video ingestion, internal
+          transcript extraction, deterministic hybrid retrieval, and
+          human-governed training guidelines. Every ingested video, search
+          citation, and guideline update follows explicit, auditable rules.
         </p>
       </header>
 
@@ -57,16 +57,15 @@ export default function MethodologyPage() {
               icon="book"
             />
             <h2 className="font-pixel text-base sm:text-lg font-bold uppercase tracking-wide text-ink">
-              PILLAR 01 · 6-Channel Curated YouTube Allowlist (UULF Long-Form RSS)
+              PILLAR 01 · Curated YouTube Allowlist &amp; Pre-Filtering
             </h2>
           </div>
           <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
-            The daily ingestion pipeline polls a curated{" "}
-            <strong className="text-ink">6-channel YouTube allowlist</strong>{" "}
-            using YouTube&apos;s native long-form Atom RSS feeds (
-            <code>playlist_id=UULF&#123;channel_id[2:]&#125;</code>). Any{" "}
-            <code>/shorts/</code> entry is deterministically excluded, and
-            videos are deduplicated using canonical{" "}
+            The daily ingestion pipeline polls an owner-curated{" "}
+            <strong className="text-ink">YouTube channel allowlist</strong>{" "}
+            using YouTube Data API v3. Shorts (&lt;= 180s or{" "}
+            <code>/shorts/</code>) and off-topic videos are deterministically
+            excluded, and videos are deduplicated using canonical{" "}
             <code>youtube_video_id</code> identifiers.
           </p>
           <div className="grid gap-2.5 sm:grid-cols-2">
@@ -112,23 +111,20 @@ export default function MethodologyPage() {
               icon="document"
             />
             <h2 className="font-pixel text-base sm:text-lg font-bold uppercase tracking-wide text-ink">
-              PILLAR 02 · Native-Only Captions &amp; Zero Persisted Transcripts
+              PILLAR 02 · Internal Transcripts &amp; Zero Public Exposure
             </h2>
           </div>
           <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
-            Captions are fetched via Supadata strictly pinned to{" "}
-            <code>mode=native</code> (AI-generated fallback modes are
-            forbidden). An atomic PostgreSQL credit ledger enforces a strict{" "}
-            <strong className="text-ink">&lt; 100 credits/month</strong> ceiling
-            (default <code>95</code>). Videos lacking native captions are
-            skipped without fallback, and remaining items defer cleanly once the
-            monthly cap is reached.
+            Transcripts are fetched via a two-tier free-tier waterfall
+            (no paid AI speech-to-text) strictly as internal pipeline inputs.
+            Raw transcripts are never returned to browsers, search responses,
+            or unauthenticated queries.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="border border-divider bg-surface/30 p-4">
-              <Badge variant="fulltext">mode=native</Badge>
+              <Badge variant="fulltext">INTERNAL ONLY</Badge>
               <p className="mt-2.5 text-sm leading-relaxed text-body">
-                Only creator-uploaded or native YouTube captions are inspected.
+                Transcripts are processed strictly inside the ingestion worker.
                 Gemini 3.5 Flash Lite extracts non-verbatim takeaways, practical
                 claims, scope caveats, and cited DOIs/PubMed IDs.
               </p>
@@ -183,11 +179,11 @@ export default function MethodologyPage() {
               icon="shield"
             />
             <h2 className="font-pixel text-base sm:text-lg font-bold uppercase tracking-wide text-ink">
-              PILLAR 04 · Human-in-the-Loop (HITL) 19-Variable Governance
+              PILLAR 04 · Human-in-the-Loop (HITL) Living Matrix Governance
             </h2>
           </div>
           <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
-            The 19-variable{" "}
+            The standardized{" "}
             <Link
               href="/guidelines"
               className="font-semibold text-ink underline"

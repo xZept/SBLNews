@@ -24,8 +24,8 @@ import type {
 } from "@/lib/queries/projections";
 import {
   formatGuidelineHub,
-  formatGuidelineSlug,
   getHubBadgeVariant,
+  resolveGuidelineLabel,
 } from "@/lib/queries/study-badges";
 
 interface AiSynthesisPanelProps {
@@ -37,6 +37,7 @@ interface AiSynthesisPanelProps {
   tierUsed?: AiTierName | null;
   emptyMessage?: string | null;
   errorMessage?: string | null;
+  guidelineNameBySlug?: Readonly<Record<string, string>>;
   onRetry?: () => void;
 }
 
@@ -179,6 +180,7 @@ export function AiSynthesisPanel({
   tierUsed = null,
   emptyMessage = null,
   errorMessage = null,
+  guidelineNameBySlug,
   onRetry,
 }: AiSynthesisPanelProps) {
   const studyByLabel = React.useMemo(() => {
@@ -302,7 +304,7 @@ export function AiSynthesisPanel({
                       )}
                       {study.matched_guideline_slugs.slice(0, 3).map((slug) => (
                         <Badge key={slug} variant="default">
-                          {formatGuidelineSlug(slug)}
+                          {resolveGuidelineLabel(slug, guidelineNameBySlug)}
                         </Badge>
                       ))}
                     </div>

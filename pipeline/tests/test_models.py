@@ -3,7 +3,11 @@ import pytest
 from pydantic import ValidationError
 
 from src.extraction.embeddings import build_embedding_input
-from src.extraction.gemini_extractor import validate_extraction_result
+from src.extraction.gemini_extractor import (
+    SYSTEM_INSTRUCTION,
+    _build_extraction_prompt,
+    validate_extraction_result,
+)
 from src.models import (
     CANONICAL_19_GUIDELINE_SLUGS,
     CreatorVideoExtractionSchema,
@@ -134,6 +138,85 @@ def test_validate_extraction_result_strips_unknown_slugs_and_normalizes_anchors(
     assert len(result.research_anchors) == 2
     assert result.research_anchors[0].doi == "10.1007/s40279-024-02000-1"
     assert result.research_anchors[1].pubmed_id == "39123456"
+
+
+def test_validate_extraction_result_accepts_live_custom_slugs_and_drops_unrecognized() -> None:
+    new_sbl_slugs = [
+        "periodization-training-blocks",
+        "range-of-motion-lengthened-partials",
+        "tempo-eccentric-control",
+        "progressive-overload-methods",
+        "warm-up-ramp-up-sets",
+        "sleep-stress-management",
+    ]
+    live_baselines = [
+        {
+            "slug": slug,
+            "hub": "Program Design & Volume",
+            "evidence_grade": "B",
+            "practical_prescription": f"Guidance for {slug}",
+            "consensus_summary": f"Summary for {slug}",
+        }
+        for slug in new_sbl_slugs
+    ]
+
+    video = _sample_video()
+    assert "19 canonical" not in SYSTEM_INSTRUCTION.lower()
+    prompt = _build_extraction_prompt(video, "Transcript body.", live_baselines)
+    assert "19 canonical" not in prompt.lower()
+    for slug in new_sbl_slugs:
+        assert slug in prompt
+
+    extraction = CreatorVideoExtractionSchema(
+        primary_hub="Execution, Selection & Intensity",
+        summary_takeaway=(
+            "Lengthened partials, controlled eccentric tempo, and structured periodization blocks "
+            "support hypertrophy when paired with progressive overload, ramp-up sets, and sleep."
+        ),
+        extracted_claims=[
+            ExtractedClaim(
+                claim=f"Evidence-based claim for {slug}.",
+                variable_slug=slug,
+                evidence_context="Synthesized from hypertrophy literature.",
+            )
+            for slug in new_sbl_slugs
+        ]
+        + [
+            ExtractedClaim(
+                claim="Unknown slug claim that must be stripped deterministically.",
+                variable_slug="unrecognized-custom-slug",
+                evidence_context="Should be removed.",
+            )
+        ],
+        limitations=["Short-term studies only."],
+        matched_guideline_slugs=new_sbl_slugs + ["unrecognized-custom-slug"],
+        proposed_guideline_diffs=[
+            ProposedGuidelineDiff(
+                guideline_slug="warm-up-ramp-up-sets",
+                drift_type="update_proposal",
+                drift_rationale="Clarifies ramp-up warm-up set prescription before working sets.",
+                supporting_claims=["Evidence-based claim for warm-up-ramp-up-sets."],
+            ),
+            ProposedGuidelineDiff(
+                guideline_slug="unrecognized-custom-slug",
+                drift_type="conflict_detected",
+                drift_rationale="Should be stripped because slug is not in live guidelines.",
+                supporting_claims=["Unknown slug claim that must be stripped deterministically."],
+            ),
+        ],
+    )
+
+    result = validate_extraction_result(
+        extraction=extraction,
+        video=video,
+        guideline_baselines=live_baselines,
+    )
+
+    assert result.extraction.matched_guideline_slugs == new_sbl_slugs
+    assert [c.variable_slug for c in result.extraction.extracted_claims] == new_sbl_slugs
+    assert [d.guideline_slug for d in result.extraction.proposed_guideline_diffs] == [
+        "warm-up-ramp-up-sets"
+    ]
 
 
 def test_build_embedding_input_excludes_raw_transcripts() -> None:

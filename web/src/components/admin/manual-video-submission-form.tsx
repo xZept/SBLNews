@@ -75,7 +75,8 @@ export function ManualVideoSubmissionForm() {
           <p className="font-mono text-[11px] text-muted">
             Supports <code>youtube.com/watch?v=</code>, <code>youtu.be/</code>,
             and <code>youtube.com/live/</code>. Shorts (<code>/shorts/</code>)
-            are rejected. Native English captions only.
+            are rejected. Transcript availability is checked automatically by
+            the ingestion pipeline.
           </p>
         </div>
 
@@ -133,9 +134,9 @@ export function ManualVideoSubmissionForm() {
               <div className="space-y-1">
                 <p className="font-semibold">
                   {result.error === "NO_NATIVE_CAPTIONS" &&
-                    "No Native Captions Available"}
+                    "No Transcript Available"}
                   {result.error === "QUOTA_DEFERRED" &&
-                    "Monthly Caption Cap Reached"}
+                    "Monthly Transcript Budget Reached"}
                   {result.error === "DUPLICATE_VIDEO" && "Duplicate Video"}
                   {result.error !== "NO_NATIVE_CAPTIONS" &&
                     result.error !== "QUOTA_DEFERRED" &&

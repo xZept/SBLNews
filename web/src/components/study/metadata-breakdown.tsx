@@ -7,14 +7,15 @@ import { VideoEmbedPlayer } from "@/components/study/video-embed-player";
 import type { CreatorVideoDetail } from "@/lib/queries/projections";
 import {
   formatGuidelineHub,
-  formatGuidelineSlug,
   getCreatorVideoBadges,
   getHubBadgeVariant,
+  resolveGuidelineLabel,
 } from "@/lib/queries/study-badges";
 
 interface MetadataBreakdownProps {
   study: CreatorVideoDetail;
   initialVoted: boolean;
+  guidelineNameBySlug?: Readonly<Record<string, string>>;
 }
 
 function formatPublishedDate(raw: string): string {
@@ -48,6 +49,7 @@ function toSafeHttpUrl(rawUrl: string): string {
 export function MetadataBreakdown({
   study,
   initialVoted,
+  guidelineNameBySlug,
 }: MetadataBreakdownProps) {
   const hubVariant = getHubBadgeVariant(study.primary_hub);
   const evidenceBadges = getCreatorVideoBadges(study);
@@ -101,7 +103,7 @@ export function MetadataBreakdown({
             ))}
             {study.matched_guideline_slugs.map((slug) => (
               <Badge key={slug} variant="default">
-                {formatGuidelineSlug(slug)}
+                {resolveGuidelineLabel(slug, guidelineNameBySlug)}
               </Badge>
             ))}
           </div>
@@ -155,7 +157,10 @@ export function MetadataBreakdown({
                 <div className="flex flex-wrap items-center gap-2">
                   {item.variable_slug && (
                     <Badge variant="default">
-                      {formatGuidelineSlug(item.variable_slug)}
+                      {resolveGuidelineLabel(
+                        item.variable_slug,
+                        guidelineNameBySlug
+                      )}
                     </Badge>
                   )}
                 </div>

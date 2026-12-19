@@ -29,7 +29,6 @@ from pydantic import (
     HttpUrl,
     StringConstraints,
     ValidationError,
-    field_validator,
     model_validator,
 )
 import requests
@@ -90,8 +89,6 @@ CANONICAL_19_GUIDELINE_SLUGS: tuple[str, ...] = (
     "nutrition-sleep-stress-management",
     "supplementation",
 )
-_CANONICAL_SLUG_SET: frozenset[str] = frozenset(CANONICAL_19_GUIDELINE_SLUGS)
-
 GuidelineSlugStr = Annotated[
     str,
     StringConstraints(
@@ -127,7 +124,8 @@ SYSTEM_INSTRUCTION = (
     "   - summary_takeaway: 2-3 concise, original, non-verbatim sentences (20-650 chars). "
     "Never quote transcript lines verbatim.\n"
     "   - extracted_claims: 1-8 concise, non-verbatim practical or mechanistic training claims "
-    "with evidence_context, each mapped to one of the 19 canonical variable_slug values.\n"
+    "with evidence_context, each mapped to one of the active guideline variable_slug values "
+    "listed in the prompt.\n"
     "   - limitations: 1-5 scope caveats, population boundaries, or evidence limitations.\n"
     "   - referenced_dois_or_pmids: only explicit DOIs or PubMed IDs cited or shown.\n"
     "   - cites_meta_analysis, cites_human_rct, is_trained_population: true only when explicitly "
@@ -198,18 +196,11 @@ class ResearchAnchor(BaseModel):
 
 
 class ExtractedClaim(BaseModel):
-    """Single non-verbatim training claim mapped to one canonical variable slug."""
+    """Single non-verbatim training claim mapped to one active guideline variable slug."""
 
     claim: str = Field(min_length=10, max_length=320)
     variable_slug: GuidelineSlugStr
     evidence_context: str = Field(min_length=5, max_length=320)
-
-    @field_validator("variable_slug")
-    @classmethod
-    def _validate_canonical_slug(cls, value: str) -> str:
-        if value not in _CANONICAL_SLUG_SET:
-            raise ValueError(f"variable_slug {value!r} is not one of the 19 canonical slugs.")
-        return value
 
 
 class ProposedGuidelineDiff(BaseModel):
@@ -222,13 +213,6 @@ class ProposedGuidelineDiff(BaseModel):
     proposed_practical_prescription: str | None = Field(default=None, max_length=300)
     proposed_consensus_summary: str | None = Field(default=None, max_length=800)
     proposed_evidence_grade: EvidenceGradeLiteral | None = None
-
-    @field_validator("guideline_slug")
-    @classmethod
-    def _validate_canonical_slug(cls, value: str) -> str:
-        if value not in _CANONICAL_SLUG_SET:
-            raise ValueError(f"guideline_slug {value!r} is not one of the 19 canonical slugs.")
-        return value
 
 
 class GeminiVideoExtraction(BaseModel):
@@ -520,7 +504,7 @@ class PostgrestClient:
         )
 
     def fetch_guidelines(self) -> list[GuidelineRow]:
-        """Fetch the 19 canonical guideline baselines with explicit projection."""
+        """Fetch active guideline baselines with explicit projection."""
         resp = self._request(
             "GET",
             "guidelines",
@@ -715,16 +699,23 @@ def _segments_to_text(segments: Sequence[NormalizedTranscriptSegment]) -> str:
     return " ".join(seg.text.strip() for seg in segments if seg.text.strip())
 
 
+def _resolve_active_slugs(guidelines: Sequence[GuidelineRow]) -> frozenset[str]:
+    """Return active guideline slugs from live rows, falling back to default slugs if empty."""
+    live_slugs = frozenset(row.slug.strip() for row in guidelines if row.slug and row.slug.strip())
+    return live_slugs if live_slugs else frozenset(CANONICAL_19_GUIDELINE_SLUGS)
+
+
 def _format_guideline_baselines(guidelines: Sequence[GuidelineRow]) -> str:
     if not guidelines:
-        return "Canonical 19 Guideline Slugs:\n" + ", ".join(CANONICAL_19_GUIDELINE_SLUGS)
+        return "Active Guideline Slugs:\n" + ", ".join(CANONICAL_19_GUIDELINE_SLUGS)
 
     lines = ["Current Published Guideline Baselines:"]
-    for row in guidelines:
-        if row.slug not in _CANONICAL_SLUG_SET:
+    for row in sorted(guidelines, key=lambda r: r.slug):
+        slug = row.slug.strip()
+        if not slug:
             continue
         lines.append(
-            f"- {row.slug} [{row.hub} | Grade {row.evidence_grade}]: "
+            f"- {slug} [{row.hub} | Grade {row.evidence_grade}]: "
             f"Prescription: {row.practical_prescription.strip()} | "
             f"Summary: {row.consensus_summary.strip()}"
         )
@@ -737,6 +728,7 @@ def _build_extraction_prompt(
     transcript_text: str,
     guidelines: Sequence[GuidelineRow],
 ) -> str:
+    active_slugs = sorted(_resolve_active_slugs(guidelines))
     baselines_block = _format_guideline_baselines(guidelines)
     description_snippet = video.description[:MAX_DESCRIPTION_CHARS].strip()
     transcript_snippet = transcript_text[:MAX_TRANSCRIPT_CHARS]
@@ -744,8 +736,8 @@ def _build_extraction_prompt(
         f"Creator: {creator_name}\n"
         f"Title: {video.title}\n"
         f"Published Date: {video.published_at}\n"
-        f"Canonical Slugs (use ONLY these for matched_guideline_slugs, variable_slug, and guideline_slug): "
-        f"{', '.join(CANONICAL_19_GUIDELINE_SLUGS)}\n\n"
+        f"Active Guideline Slugs (use ONLY these for matched_guideline_slugs, variable_slug, and guideline_slug): "
+        f"{', '.join(active_slugs)}\n\n"
         f"{baselines_block}\n\n"
         f"Video Description:\n{description_snippet}\n\n"
         f"Transcript (process in-memory; synthesize non-verbatim only):\n{transcript_snippet}"
@@ -852,11 +844,24 @@ def extract_video_with_gemini(
 
     extraction = GeminiVideoExtraction.model_validate_json(raw_text)
 
-    # Filter matched_guideline_slugs to canonical set while preserving order.
+    # Filter extracted slugs against live active_slugs while preserving order.
+    active_slugs = _resolve_active_slugs(guidelines)
     filtered_matched = list(
-        dict.fromkeys(slug for slug in extraction.matched_guideline_slugs if slug in _CANONICAL_SLUG_SET)
+        dict.fromkeys(slug for slug in extraction.matched_guideline_slugs if slug in active_slugs)
     )
-    return extraction.model_copy(update={"matched_guideline_slugs": filtered_matched})
+    filtered_claims = [
+        claim for claim in extraction.extracted_claims if claim.variable_slug in active_slugs
+    ]
+    filtered_diffs = [
+        diff for diff in extraction.proposed_guideline_diffs if diff.guideline_slug in active_slugs
+    ]
+    return extraction.model_copy(
+        update={
+            "matched_guideline_slugs": filtered_matched,
+            "extracted_claims": filtered_claims,
+            "proposed_guideline_diffs": filtered_diffs,
+        }
+    )
 
 
 def build_non_verbatim_embedding_text(

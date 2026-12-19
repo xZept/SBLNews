@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   getCreatorVideoBadges,
   getStudyEmblemConfig,
+  resolveGuidelineLabel,
 } from "../src/lib/queries/study-badges";
 
 describe("getStudyEmblemConfig", () => {
@@ -165,5 +166,35 @@ describe("getCreatorVideoBadges", () => {
         is_trained_population: false,
       })
     ).toEqual([]);
+  });
+});
+
+describe("resolveGuidelineLabel", () => {
+  it("returns the canonical variable_name when slug exists in nameBySlug map", () => {
+    const map = {
+      "volume-dose": "Weekly Set Volume",
+      "rir-proximity-to-failure": "Proximity to Failure (RIR)",
+    };
+
+    expect(resolveGuidelineLabel("volume-dose", map)).toBe("Weekly Set Volume");
+    expect(resolveGuidelineLabel("rir-proximity-to-failure", map)).toBe(
+      "Proximity to Failure (RIR)"
+    );
+  });
+
+  it("falls back to title-cased slug when map is omitted, slug is missing, or mapped value is blank", () => {
+    expect(resolveGuidelineLabel("lengthened-partials")).toBe(
+      "Lengthened Partials"
+    );
+    expect(
+      resolveGuidelineLabel("legacy-custom-slug", {
+        "volume-dose": "Weekly Set Volume",
+      })
+    ).toBe("Legacy Custom Slug");
+    expect(
+      resolveGuidelineLabel("blank-entry", {
+        "blank-entry": "   ",
+      })
+    ).toBe("Blank Entry");
   });
 });

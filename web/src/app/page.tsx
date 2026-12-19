@@ -26,6 +26,11 @@ export default async function HomePage() {
     hub: g.hub,
   }));
 
+  const guidelineNameBySlug: Record<string, string> = {};
+  for (const g of guidelines) {
+    guidelineNameBySlug[g.slug] = g.variable_name;
+  }
+
   return (
     <FeedFilterProvider
       initialTotalCount={studies.length}
@@ -74,6 +79,7 @@ export default async function HomePage() {
                 initialStudies={studies}
                 channels={channels}
                 guidelines={guidelineOptions}
+                guidelineNameBySlug={guidelineNameBySlug}
               />
             </div>
           </div>

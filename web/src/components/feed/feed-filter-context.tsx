@@ -26,6 +26,10 @@ export interface FeedFilterContextValue {
   setResearchAnchoredOnly: React.Dispatch<React.SetStateAction<boolean>>;
   trainedOnly: boolean;
   setTrainedOnly: React.Dispatch<React.SetStateAction<boolean>>;
+  searchQuery: string;
+  setSearchQuery: React.Dispatch<React.SetStateAction<string>>;
+  hasActiveFilters: boolean;
+  resetFilters: () => void;
   totalCount: number;
   setTotalCount: React.Dispatch<React.SetStateAction<number>>;
   channels: CuratedChannel[];
@@ -47,6 +51,10 @@ const FALLBACK_FEED_FILTER_CONTEXT: FeedFilterContextValue = {
   setResearchAnchoredOnly: noop,
   trainedOnly: false,
   setTrainedOnly: noop,
+  searchQuery: "",
+  setSearchQuery: noop,
+  hasActiveFilters: false,
+  resetFilters: noop,
   totalCount: 0,
   setTotalCount: noop,
   channels: [],
@@ -65,6 +73,7 @@ export interface FeedFilterProviderProps {
   initialChannelId?: string | "all";
   initialResearchAnchoredOnly?: boolean;
   initialTrainedOnly?: boolean;
+  initialSearchQuery?: string;
   initialTotalCount?: number;
   initialChannels?: CuratedChannel[];
   initialGuidelines?: GuidelineFilterOption[];
@@ -82,6 +91,7 @@ export function FeedFilterProvider({
   initialChannelId = "all",
   initialResearchAnchoredOnly = false,
   initialTrainedOnly = false,
+  initialSearchQuery = "",
   initialTotalCount = 0,
   initialChannels = [],
   initialGuidelines = [],
@@ -98,8 +108,28 @@ export function FeedFilterProvider({
     React.useState<boolean>(initialResearchAnchoredOnly);
   const [trainedOnly, setTrainedOnly] =
     React.useState<boolean>(initialTrainedOnly);
+  const [searchQuery, setSearchQuery] =
+    React.useState<string>(initialSearchQuery);
   const [totalCount, setTotalCount] =
     React.useState<number>(initialTotalCount);
+
+  const hasActiveFilters =
+    hub !== "all" ||
+    guidelineSlug !== "all" ||
+    channelId !== "all" ||
+    researchAnchoredOnly ||
+    trainedOnly ||
+    searchQuery.trim().length > 0;
+
+  const resetFilters = React.useCallback(() => {
+    setTab("daily");
+    setHub("all");
+    setGuidelineSlug("all");
+    setChannelId("all");
+    setResearchAnchoredOnly(false);
+    setTrainedOnly(false);
+    setSearchQuery("");
+  }, []);
 
   const value = React.useMemo<FeedFilterContextValue>(
     () => ({
@@ -115,6 +145,10 @@ export function FeedFilterProvider({
       setResearchAnchoredOnly,
       trainedOnly,
       setTrainedOnly,
+      searchQuery,
+      setSearchQuery,
+      hasActiveFilters,
+      resetFilters,
       totalCount,
       setTotalCount,
       channels: initialChannels,
@@ -127,6 +161,9 @@ export function FeedFilterProvider({
       channelId,
       researchAnchoredOnly,
       trainedOnly,
+      searchQuery,
+      hasActiveFilters,
+      resetFilters,
       totalCount,
       initialChannels,
       initialGuidelines,

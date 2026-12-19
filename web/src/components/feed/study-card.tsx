@@ -7,15 +7,16 @@ import { StudyShareMenu } from "@/components/social/study-share-menu";
 import type { CreatorVideoSummary } from "@/lib/queries/projections";
 import {
   formatGuidelineHub,
-  formatGuidelineSlug,
   getCreatorVideoBadges,
   getHubBadgeVariant,
   getStudyEmblemConfig,
+  resolveGuidelineLabel,
 } from "@/lib/queries/study-badges";
 
 interface StudyCardProps {
   study: CreatorVideoSummary;
   initialVoted?: boolean;
+  guidelineNameBySlug?: Readonly<Record<string, string>>;
 }
 
 function formatPublishedDate(raw: string): string {
@@ -34,7 +35,11 @@ function formatDurationMinutes(seconds: number | null): string | null {
   return `${mins}m`;
 }
 
-export function StudyCard({ study, initialVoted = false }: StudyCardProps) {
+export function StudyCard({
+  study,
+  initialVoted = false,
+  guidelineNameBySlug,
+}: StudyCardProps) {
   const emblem = getStudyEmblemConfig(study);
   const evidenceBadges = getCreatorVideoBadges(study);
   const hubVariant = getHubBadgeVariant(study.primary_hub);
@@ -91,7 +96,7 @@ export function StudyCard({ study, initialVoted = false }: StudyCardProps) {
             ))}
             {study.matched_guideline_slugs.map((slug) => (
               <Badge key={slug} variant="default">
-                {formatGuidelineSlug(slug)}
+                {resolveGuidelineLabel(slug, guidelineNameBySlug)}
               </Badge>
             ))}
           </div>

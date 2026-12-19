@@ -21,12 +21,14 @@ interface FeedClientProps {
   initialStudies: CreatorVideoSummary[];
   channels?: CuratedChannel[];
   guidelines?: GuidelineFilterOption[];
+  guidelineNameBySlug?: Record<string, string>;
 }
 
 export function FeedClient({
   initialStudies,
   channels,
   guidelines,
+  guidelineNameBySlug,
 }: FeedClientProps) {
   const {
     tab,
@@ -41,6 +43,7 @@ export function FeedClient({
     setResearchAnchoredOnly,
     trainedOnly,
     setTrainedOnly,
+    resetFilters,
     setTotalCount,
     channels: ctxChannels,
     guidelines: ctxGuidelines,
@@ -152,12 +155,7 @@ export function FeedClient({
   }, [filteredAndSorted.length, setTotalCount]);
 
   function handleResetFilters() {
-    setTab("daily");
-    setHub("all");
-    setGuidelineSlug("all");
-    setChannelId("all");
-    setResearchAnchoredOnly(false);
-    setTrainedOnly(false);
+    resetFilters();
     setCurrentPage(1);
   }
 
@@ -213,6 +211,7 @@ export function FeedClient({
               key={study.id}
               study={study}
               initialVoted={votedStudyIds.has(study.id)}
+              guidelineNameBySlug={guidelineNameBySlug}
             />
           ))}
           <ArcadePagination
