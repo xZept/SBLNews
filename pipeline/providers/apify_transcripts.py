@@ -1,6 +1,6 @@
 """Two-tier YouTube transcript waterfall provider.
 
-Tier 1 (Primary): ``supreme_coder~youtube-transcript-scraper`` (<= 10 URLs/run)
+Tier 1 (Primary): ``supreme_coder~youtube-transcript-scraper`` (20-25 URLs/run, default 25)
 Tier 2 (Optional Fallback): Supadata ``/v1/youtube/transcript`` (when ``SUPADATA_API_KEY`` is set)
 
 Uses Apify's async run API (``POST /v2/acts/supreme_coder~youtube-transcript-scraper/runs`` ->
@@ -31,7 +31,10 @@ ACTOR_RUN_ITEMS_URL_TEMPLATE = f"{APIFY_API_BASE}/actor-runs/{{run_id}}/dataset/
 
 SUPADATA_YOUTUBE_TRANSCRIPT_URL = "https://api.supadata.ai/v1/youtube/transcript"
 
-TIER1_BATCH_SIZE = 10
+TIER1_BATCH_SIZE = 25
+MIN_TIER1_BATCH_SIZE = 20
+MAX_TIER1_BATCH_SIZE = 25
+DEFAULT_SUPADATA_MAX_PER_RUN = 10
 POLL_INTERVAL_SECONDS = 5.0
 MAX_RUN_WAIT_SECONDS = 300.0
 DEFAULT_TIMEOUT_SECONDS = 60
@@ -90,6 +93,7 @@ class WaterfallResult(BaseModel):
     transcript_failed: dict[str, str] = Field(default_factory=dict)
     supreme_coder_ok: int = Field(default=0, ge=0)
     supadata_ok: int = Field(default=0, ge=0)
+    supadata_capped: int = Field(default=0, ge=0)
 
 
 def _resolve_apify_token(token: str | None) -> str:
@@ -106,6 +110,58 @@ def _resolve_supadata_key(api_key: str | None) -> str | None:
     if not resolved or not resolved.strip():
         return None
     return resolved.strip()
+
+
+def _parse_int_config(raw: Any, name: str) -> int:
+    """Strictly parse an integer configuration value, rejecting booleans and non-integers."""
+    if isinstance(raw, bool):
+        raise ValueError(f"{name} must be an integer, got bool ({raw!r}).")
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            raise ValueError(f"{name} must be an integer, got empty string.")
+        try:
+            return int(stripped)
+        except ValueError as exc:
+            raise ValueError(f"{name} must be an integer, got {raw!r}.") from exc
+    raise ValueError(f"{name} must be an integer, got {type(raw).__name__} ({raw!r}).")
+
+
+def _resolve_tier1_batch_size(batch_size: int | None = None) -> int:
+    """Resolve and validate ``TIER1_BATCH_SIZE`` strictly within ``20..25`` inclusive."""
+    if batch_size is not None:
+        value = _parse_int_config(batch_size, "TIER1_BATCH_SIZE")
+    else:
+        raw_env = os.environ.get("TIER1_BATCH_SIZE")
+        value = (
+            _parse_int_config(raw_env, "TIER1_BATCH_SIZE")
+            if raw_env is not None
+            else TIER1_BATCH_SIZE
+        )
+    if not (MIN_TIER1_BATCH_SIZE <= value <= MAX_TIER1_BATCH_SIZE):
+        raise ValueError(
+            f"TIER1_BATCH_SIZE must be between {MIN_TIER1_BATCH_SIZE} and "
+            f"{MAX_TIER1_BATCH_SIZE} inclusive, got {value}."
+        )
+    return value
+
+
+def _resolve_supadata_max_per_run(max_per_run: int | None = None) -> int:
+    """Resolve and validate ``SUPADATA_MAX_PER_RUN`` (integer ``>= 0``)."""
+    if max_per_run is not None:
+        value = _parse_int_config(max_per_run, "SUPADATA_MAX_PER_RUN")
+    else:
+        raw_env = os.environ.get("SUPADATA_MAX_PER_RUN")
+        value = (
+            _parse_int_config(raw_env, "SUPADATA_MAX_PER_RUN")
+            if raw_env is not None
+            else DEFAULT_SUPADATA_MAX_PER_RUN
+        )
+    if value < 0:
+        raise ValueError(f"SUPADATA_MAX_PER_RUN must be >= 0, got {value}.")
+    return value
 
 
 def _build_headers(token: str) -> dict[str, str]:
@@ -496,16 +552,20 @@ def _post_apify_batch(
             return None, f"Apify run polling timed out after {int(max_wait_seconds)}s"
         if run_status and run_status != "SUCCEEDED":
             return None, f"Apify run {run_status}"
+        return None, f"Apify run {run_status or 'unknown'} returned empty dataset"
 
     return items, None
+
+
+SupadataOutcome = Literal["ok", "no_transcript", "quota_exhausted", "failed"]
 
 
 def _fetch_supadata_transcript(
     session: requests.Session,
     video_id: str,
     api_key: str,
-) -> tuple[TranscriptResult | None, str | None]:
-    """Fetch a single video transcript from Supadata Tier 2 fallback."""
+) -> tuple[SupadataOutcome, TranscriptResult | None, str | None]:
+    """Fetch a single native-only video transcript from Supadata Tier 2 fallback."""
     headers = {
         "x-api-key": api_key,
         "Accept": "application/json",
@@ -513,6 +573,7 @@ def _fetch_supadata_transcript(
     params = {
         "url": _youtube_url(video_id),
         "lang": "en",
+        "mode": "native",
     }
     try:
         resp = session.get(
@@ -522,21 +583,35 @@ def _fetch_supadata_transcript(
             timeout=SUPADATA_TIMEOUT_SECONDS,
         )
     except requests.RequestException as exc:
-        return None, f"Supadata RequestException: {exc}"
+        return "failed", None, f"Supadata RequestException: {exc}"
+
+    if resp.status_code == 206:
+        detail = resp.text[:200].strip() if isinstance(resp.text, str) else ""
+        reason = "Supadata transcript-unavailable (HTTP 206)"
+        if detail:
+            reason = f"{reason}: {detail}"
+        return "no_transcript", None, reason
+
+    if resp.status_code in {402, 429}:
+        return "quota_exhausted", None, f"Supadata quota exhausted (HTTP {resp.status_code}): {resp.text[:200]}"
 
     if not (200 <= resp.status_code < 300):
-        return None, f"Supadata HTTP {resp.status_code}: {resp.text[:200]}"
+        return "failed", None, f"Supadata HTTP {resp.status_code}: {resp.text[:200]}"
 
     try:
         payload = resp.json()
     except ValueError as exc:
-        return None, f"Supadata invalid JSON response: {exc}"
+        return "failed", None, f"Supadata invalid JSON response: {exc}"
+
+    if isinstance(payload, dict) and payload.get("error") == "transcript-unavailable":
+        msg = payload.get("message") or payload.get("details") or "transcript-unavailable"
+        return "no_transcript", None, f"Supadata transcript-unavailable: {msg}"
 
     transcript = _normalize_supadata_payload(video_id, payload)
     if transcript is None:
-        return None, "Supadata returned empty or unparseable transcript"
+        return "failed", None, "Supadata returned empty or unparseable transcript"
 
-    return transcript, None
+    return "ok", transcript, None
 
 
 def fetch_transcripts_waterfall(
@@ -546,19 +621,26 @@ def fetch_transcripts_waterfall(
     session: requests.Session | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
     monotonic_fn: Callable[[], float] = time.monotonic,
+    tier1_batch_size: int | None = None,
+    supadata_max_per_run: int | None = None,
 ) -> WaterfallResult:
     """Fetch English YouTube transcripts via ``supreme_coder`` (Tier 1) + Supadata (Tier 2).
 
     Tier 1 (``supreme_coder~youtube-transcript-scraper``) processes ``video_ids`` in
-    batches of <= 10 URLs via Apify's async run API, reading dataset items even on
-    ``FAILED`` or ``TIMED-OUT`` runs. Permanent caption failures are recorded in
-    ``no_transcript`` and NEVER routed to Tier 2.
+    batches of 20-25 URLs (default 25) via Apify's async run API, reading dataset items
+    even on ``FAILED`` or ``TIMED-OUT`` runs. Permanent caption failures are recorded in
+    ``no_transcript`` and NEVER routed to Tier 2. Batch-level Tier 1 failures mark all
+    videos in the batch ``transcript_failed`` directly without cascading to Supadata.
 
     Videos where ``supreme_coder`` returns ``VideoUnplayable`` (bot check) or drops
-    the URL from the dataset are routed to optional Tier 2 Supadata fallback when
-    ``SUPADATA_API_KEY`` is configured; otherwise (or if Supadata fails) they are
-    marked ``transcript_failed`` with ``last_error``.
+    the URL from a completed/partial batch are routed to optional Tier 2 Supadata
+    fallback (native captions only, capped at ``SUPADATA_MAX_PER_RUN`` requests per run)
+    when ``SUPADATA_API_KEY`` is configured; otherwise (or if Supadata fails/caps) they
+    are marked ``transcript_failed`` with diagnostic context.
     """
+    resolved_batch_size = _resolve_tier1_batch_size(tier1_batch_size)
+    resolved_supadata_cap = _resolve_supadata_max_per_run(supadata_max_per_run)
+
     unique_ids = list(dict.fromkeys(video_ids))
     result = WaterfallResult()
     if not unique_ids:
@@ -573,8 +655,8 @@ def fetch_transcripts_waterfall(
 
     session_ctx = nullcontext(session) if session is not None else requests.Session()
     with session_ctx as active_session:
-        # Tier 1 Primary: supreme_coder~youtube-transcript-scraper (<= 10 URLs per run)
-        for batch in _chunked(unique_ids, TIER1_BATCH_SIZE):
+        # Tier 1 Primary: supreme_coder~youtube-transcript-scraper (20-25 URLs per run)
+        for batch in _chunked(unique_ids, resolved_batch_size):
             payload = {
                 "urls": [{"url": _youtube_url(vid)} for vid in batch],
                 "outputFormat": "json",
@@ -590,8 +672,7 @@ def fetch_transcripts_waterfall(
             if batch_err is not None or items is None:
                 err_msg = batch_err or "Tier 1 empty response"
                 for vid in batch:
-                    fallback_queue.append(vid)
-                    tier1_errors[vid] = err_msg
+                    result.transcript_failed[vid] = f"Tier 1 batch failed: {err_msg}"
                 continue
 
             seen_in_batch: set[str] = set()
@@ -619,12 +700,21 @@ def fetch_transcripts_waterfall(
                 else:
                     result.transcript_failed[vid] = err_text
 
+            if not seen_in_batch:
+                for vid in batch:
+                    result.transcript_failed[vid] = (
+                        "Tier 1 batch failed: Apify run returned zero matched video items"
+                    )
+                continue
+
             for vid in batch:
                 if vid not in seen_in_batch:
                     fallback_queue.append(vid)
                     tier1_errors[vid] = "Dropped URL from Tier 1 response"
 
-        # Tier 2 Optional Fallback: Supadata (only for VideoUnplayable or dropped URLs)
+        # Tier 2 Optional Fallback: Supadata (native-only, capped per run)
+        supadata_calls = 0
+        supadata_exhausted = False
         for vid in fallback_queue:
             tier1_err = tier1_errors.get(vid, "unknown")
             if not resolved_supadata_key:
@@ -633,14 +723,36 @@ def fetch_transcripts_waterfall(
                 )
                 continue
 
-            supadata_transcript, supadata_err = _fetch_supadata_transcript(
+            if supadata_exhausted:
+                result.supadata_capped += 1
+                result.transcript_failed[vid] = (
+                    f"Tier 1: {tier1_err} | Tier 2 skipped: Supadata quota exhausted earlier in run"
+                )
+                continue
+
+            if supadata_calls >= resolved_supadata_cap:
+                result.supadata_capped += 1
+                result.transcript_failed[vid] = (
+                    f"Tier 1: {tier1_err} | Tier 2 skipped: SUPADATA_MAX_PER_RUN={resolved_supadata_cap} reached"
+                )
+                continue
+
+            supadata_calls += 1
+            outcome, supadata_transcript, supadata_err = _fetch_supadata_transcript(
                 active_session,
                 vid,
                 resolved_supadata_key,
             )
-            if supadata_transcript is not None:
+            if outcome == "ok" and supadata_transcript is not None:
                 result.transcripts[vid] = supadata_transcript
                 result.supadata_ok += 1
+            elif outcome == "no_transcript":
+                result.no_transcript[vid] = supadata_err or "Supadata transcript-unavailable"
+            elif outcome == "quota_exhausted":
+                supadata_exhausted = True
+                result.transcript_failed[vid] = (
+                    f"Tier 1: {tier1_err} | Tier 2: {supadata_err or 'Supadata quota exhausted'}"
+                )
             else:
                 result.transcript_failed[vid] = (
                     f"Tier 1: {tier1_err} | Tier 2: {supadata_err or 'Supadata failed'}"

@@ -108,9 +108,9 @@ def _make_session(
     return session, sleep_calls
 
 
-def test_tier1_supreme_coder_10_url_batching_async_polling_and_normalization() -> None:
-    assert TIER1_BATCH_SIZE == 10
-    video_ids = [_vid(i) for i in range(23)]
+def test_tier1_supreme_coder_25_url_batching_async_polling_and_normalization() -> None:
+    assert TIER1_BATCH_SIZE == 25
+    video_ids = [_vid(i) for i in range(50)]
 
     def handler(call_idx: int, url: str, payload: dict[str, Any]) -> Any:
         assert url == TIER1_ACTOR_URL
@@ -137,15 +137,16 @@ def test_tier1_supreme_coder_10_url_batching_async_polling_and_normalization() -
     )
 
     assert isinstance(result, WaterfallResult)
-    assert session.post.call_count == 3
+    assert session.post.call_count == 2
     batch_sizes = [len(call.kwargs["json"]["urls"]) for call in session.post.call_args_list]
-    assert batch_sizes == [10, 10, 3]
-    # Each of the 3 runs polled twice (READY -> RUNNING -> SUCCEEDED) + 1 dataset/items GET
-    assert session.get.call_count == 9
-    assert sleep_calls == [POLL_INTERVAL_SECONDS] * 6
-    assert result.supreme_coder_ok == 23
+    assert batch_sizes == [25, 25]
+    # Each of the 2 runs polled twice (READY -> RUNNING -> SUCCEEDED) + 1 dataset/items GET
+    assert session.get.call_count == 6
+    assert sleep_calls == [POLL_INTERVAL_SECONDS] * 4
+    assert result.supreme_coder_ok == 50
     assert result.supadata_ok == 0
-    assert len(result.transcripts) == 23
+    assert result.supadata_capped == 0
+    assert len(result.transcripts) == 50
     sample = result.transcripts[_vid(0)]
     assert isinstance(sample, TranscriptResult)
     assert isinstance(sample, NormalizedTranscript)
@@ -186,6 +187,7 @@ def test_partial_dataset_preservation_on_failed_run_and_dropped_url_fallback() -
         assert headers["x-api-key"] == "supadata-key-123"
         assert params["url"] == f"https://www.youtube.com/watch?v={v_dropped_on_failed}"
         assert params["lang"] == "en"
+        assert params["mode"] == "native"
         return _mock_response(
             200,
             {
@@ -248,6 +250,7 @@ def test_video_unplayable_routes_to_supadata_fallback() -> None:
 
     def supadata_handler(url: str, params: dict[str, str], headers: dict[str, str]) -> MagicMock:
         assert headers["x-api-key"] == "supadata-secret"
+        assert params["mode"] == "native"
         supadata_calls.append(params["url"])
         if v_unplayable in params["url"]:
             return _mock_response(
@@ -432,3 +435,271 @@ def test_token_resolution_env_and_fallback(monkeypatch: pytest.MonkeyPatch) -> N
     session2, sleep_calls2 = _make_session(handler)
     fetch_transcripts_waterfall([_vid(1)], session=session2, sleep_fn=sleep_calls2.append)
     _assert_apify_bearer_only(session2, "primary-token")
+
+
+def test_supadata_206_and_transcript_unavailable_map_to_no_transcript() -> None:
+    v_206 = _vid(1)
+    v_json_unavail = _vid(2)
+    video_ids = [v_206, v_json_unavail]
+
+    def apify_handler(call_idx: int, url: str, payload: dict[str, Any]) -> Any:
+        return (
+            201,
+            ["SUCCEEDED"],
+            [
+                {"videoId": v_206, "errorCode": "VideoUnplayable", "error": "VideoUnplayable"},
+                {"videoId": v_json_unavail, "errorCode": "VideoUnplayable", "error": "VideoUnplayable"},
+            ],
+            200,
+        )
+
+    def supadata_handler(url: str, params: dict[str, str], headers: dict[str, str]) -> MagicMock:
+        assert params["mode"] == "native"
+        if v_206 in params["url"]:
+            return _mock_response(206, {"error": "transcript-unavailable"}, text="No native captions")
+        return _mock_response(200, {"error": "transcript-unavailable", "message": "Transcript not available"})
+
+    session, sleep_calls = _make_session(apify_handler, supadata_handler)
+    result = fetch_transcripts_waterfall(
+        video_ids,
+        token="tok-206",
+        supadata_api_key="supadata-key",
+        session=session,
+        sleep_fn=sleep_calls.append,
+    )
+
+    assert result.supadata_ok == 0
+    assert result.supadata_capped == 0
+    assert result.transcript_failed == {}
+    assert set(result.no_transcript.keys()) == {v_206, v_json_unavail}
+    assert "206" in result.no_transcript[v_206]
+    assert "transcript-unavailable" in result.no_transcript[v_json_unavail]
+
+
+@pytest.mark.parametrize(
+    "apify_outcome",
+    [
+        (500, [], [], 200),
+        (201, ["TIMED-OUT"], [], 200),
+        (201, ["SUCCEEDED"], [], 200),
+        (201, ["SUCCEEDED"], [{"note": "unmatched payload without video id"}], 200),
+        requests.RequestException("network boom"),
+    ],
+)
+def test_tier1_batch_level_failure_never_cascades_to_supadata(apify_outcome: Any) -> None:
+    video_ids = [_vid(i) for i in range(5)]
+
+    def apify_handler(call_idx: int, url: str, payload: dict[str, Any]) -> Any:
+        return apify_outcome
+
+    # supadata_handler=None asserts ZERO Supadata requests are made
+    session, sleep_calls = _make_session(apify_handler, supadata_handler=None)
+    result = fetch_transcripts_waterfall(
+        video_ids,
+        token="tok-batch-fail",
+        supadata_api_key="supadata-should-not-run",
+        session=session,
+        sleep_fn=sleep_calls.append,
+    )
+
+    assert result.supreme_coder_ok == 0
+    assert result.supadata_ok == 0
+    assert result.supadata_capped == 0
+    assert result.no_transcript == {}
+    assert set(result.transcript_failed.keys()) == set(video_ids)
+    for vid in video_ids:
+        assert "Tier 1 batch failed" in result.transcript_failed[vid]
+
+
+def test_supadata_max_per_run_cap_and_kill_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+    video_ids = [_vid(i) for i in range(5)]
+
+    def apify_handler(call_idx: int, url: str, payload: dict[str, Any]) -> Any:
+        return (
+            201,
+            ["SUCCEEDED"],
+            [{"videoId": vid, "errorCode": "VideoUnplayable", "error": "VideoUnplayable"} for vid in video_ids],
+            200,
+        )
+
+    supadata_calls: list[str] = []
+
+    def supadata_handler(url: str, params: dict[str, str], headers: dict[str, str]) -> MagicMock:
+        assert params["mode"] == "native"
+        supadata_calls.append(params["url"])
+        return _mock_response(
+            200,
+            {"lang": "en", "content": [{"text": "Recovered.", "offset": 0, "duration": 1000}]},
+        )
+
+    monkeypatch.setenv("SUPADATA_MAX_PER_RUN", "2")
+    session, sleep_calls = _make_session(apify_handler, supadata_handler)
+    result = fetch_transcripts_waterfall(
+        video_ids,
+        token="tok-cap",
+        supadata_api_key="supadata-key",
+        session=session,
+        sleep_fn=sleep_calls.append,
+    )
+
+    assert len(supadata_calls) == 2
+    assert result.supadata_ok == 2
+    assert result.supadata_capped == 3
+    assert len(result.transcript_failed) == 3
+
+    # Kill switch: SUPADATA_MAX_PER_RUN=0 makes 0 Supadata requests
+    monkeypatch.setenv("SUPADATA_MAX_PER_RUN", "0")
+    session_zero, sleep_calls_zero = _make_session(apify_handler, supadata_handler=None)
+    result_zero = fetch_transcripts_waterfall(
+        video_ids,
+        token="tok-cap-zero",
+        supadata_api_key="supadata-key",
+        session=session_zero,
+        sleep_fn=sleep_calls_zero.append,
+    )
+
+    assert result_zero.supadata_ok == 0
+    assert result_zero.supadata_capped == 5
+    assert set(result_zero.transcript_failed.keys()) == set(video_ids)
+
+
+@pytest.mark.parametrize("quota_status", [402, 429])
+def test_supadata_quota_exhaustion_short_circuits_run(quota_status: int) -> None:
+    video_ids = [_vid(i) for i in range(4)]
+
+    def apify_handler(call_idx: int, url: str, payload: dict[str, Any]) -> Any:
+        return (
+            201,
+            ["SUCCEEDED"],
+            [{"videoId": vid, "errorCode": "VideoUnplayable", "error": "VideoUnplayable"} for vid in video_ids],
+            200,
+        )
+
+    supadata_calls: list[str] = []
+
+    def supadata_handler(url: str, params: dict[str, str], headers: dict[str, str]) -> MagicMock:
+        assert params["mode"] == "native"
+        supadata_calls.append(params["url"])
+        return _mock_response(quota_status, text="Quota exceeded")
+
+    session, sleep_calls = _make_session(apify_handler, supadata_handler)
+    result = fetch_transcripts_waterfall(
+        video_ids,
+        token="tok-quota",
+        supadata_api_key="supadata-key",
+        session=session,
+        sleep_fn=sleep_calls.append,
+    )
+
+    assert len(supadata_calls) == 1
+    assert result.supadata_ok == 0
+    assert result.supadata_capped == 3
+    assert set(result.transcript_failed.keys()) == set(video_ids)
+    assert f"HTTP {quota_status}" in result.transcript_failed[video_ids[0]]
+
+
+def test_tier1_batch_size_45_urls_and_override_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    video_ids = [_vid(i) for i in range(45)]
+
+    def handler(call_idx: int, url: str, payload: dict[str, Any]) -> Any:
+        items = [
+            {
+                "videoUrl": entry["url"],
+                "transcript": [{"text": "Ok.", "start": 0.0, "duration": 1.0}],
+            }
+            for entry in payload["urls"]
+        ]
+        return (201, ["SUCCEEDED"], items, 200)
+
+    session, sleep_calls = _make_session(handler)
+    result = fetch_transcripts_waterfall(
+        video_ids,
+        token="tok-45",
+        session=session,
+        sleep_fn=sleep_calls.append,
+    )
+    batch_sizes = [len(call.kwargs["json"]["urls"]) for call in session.post.call_args_list]
+    assert batch_sizes == [25, 20]
+    assert result.supreme_coder_ok == 45
+
+    # Valid override to 20 -> [20, 20, 5]
+    session_20, sleep_calls_20 = _make_session(handler)
+    fetch_transcripts_waterfall(
+        video_ids,
+        token="tok-20",
+        session=session_20,
+        sleep_fn=sleep_calls_20.append,
+        tier1_batch_size=20,
+    )
+    batch_sizes_20 = [len(call.kwargs["json"]["urls"]) for call in session_20.post.call_args_list]
+    assert batch_sizes_20 == [20, 20, 5]
+
+    # Out-of-range and invalid values rejected fast
+    for bad_batch in ("19", "26", "abc", ""):
+        monkeypatch.setenv("TIER1_BATCH_SIZE", bad_batch)
+        with pytest.raises(ValueError, match="TIER1_BATCH_SIZE"):
+            fetch_transcripts_waterfall([], token="tok-bad")
+    monkeypatch.delenv("TIER1_BATCH_SIZE", raising=False)
+    with pytest.raises(ValueError, match="TIER1_BATCH_SIZE"):
+        fetch_transcripts_waterfall([], token="tok-bad", tier1_batch_size=True)  # type: ignore[arg-type]
+
+    for bad_cap in ("-1", "xyz", ""):
+        monkeypatch.setenv("SUPADATA_MAX_PER_RUN", bad_cap)
+        with pytest.raises(ValueError, match="SUPADATA_MAX_PER_RUN"):
+            fetch_transcripts_waterfall([], token="tok-bad")
+    monkeypatch.delenv("SUPADATA_MAX_PER_RUN", raising=False)
+    with pytest.raises(ValueError, match="SUPADATA_MAX_PER_RUN"):
+        fetch_transcripts_waterfall([], token="tok-bad", supadata_max_per_run=False)  # type: ignore[arg-type]
+
+
+def test_independent_item_classification_in_25_url_partial_batch() -> None:
+    video_ids = [_vid(i) for i in range(25)]
+    ok_ids = video_ids[:20]
+    v_perm = video_ids[20]
+    v_unplayable = video_ids[21]
+    v_other_err = video_ids[22]
+    v_dropped_1 = video_ids[23]
+    v_dropped_2 = video_ids[24]
+
+    def apify_handler(call_idx: int, url: str, payload: dict[str, Any]) -> Any:
+        items = [
+            {
+                "videoUrl": f"https://www.youtube.com/watch?v={vid}",
+                "transcript": [{"text": "Good.", "start": 0.0, "duration": 1.0}],
+            }
+            for vid in ok_ids
+        ]
+        items.append({"videoId": v_perm, "error": "Subtitles are disabled"})
+        items.append({"videoId": v_unplayable, "errorCode": "VideoUnplayable", "error": "VideoUnplayable"})
+        items.append({"videoId": v_other_err, "errorCode": "UnexpectedError", "error": "Parser exploded"})
+        # v_dropped_1 and v_dropped_2 omitted from partial batch
+        return (201, ["FAILED"], items, 200)
+
+    supadata_calls: list[str] = []
+
+    def supadata_handler(url: str, params: dict[str, str], headers: dict[str, str]) -> MagicMock:
+        assert params["mode"] == "native"
+        supadata_calls.append(params["url"])
+        if v_dropped_1 in params["url"]:
+            return _mock_response(206, {"error": "transcript-unavailable"})
+        return _mock_response(
+            200,
+            {"lang": "en", "content": [{"text": "Recovered.", "offset": 0, "duration": 1000}]},
+        )
+
+    session, sleep_calls = _make_session(apify_handler, supadata_handler)
+    result = fetch_transcripts_waterfall(
+        video_ids,
+        token="tok-mixed-25",
+        supadata_api_key="supadata-key",
+        session=session,
+        sleep_fn=sleep_calls.append,
+    )
+
+    assert len(supadata_calls) == 3
+    assert result.supreme_coder_ok == 20
+    assert result.supadata_ok == 2
+    assert set(result.no_transcript.keys()) == {v_perm, v_dropped_1}
+    assert set(result.transcript_failed.keys()) == {v_other_err}
+    assert v_unplayable in result.transcripts
+    assert v_dropped_2 in result.transcripts

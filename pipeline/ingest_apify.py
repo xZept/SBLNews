@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 import os
 import random
@@ -48,6 +48,8 @@ GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIMENSIONS = 768
 
 DEFAULT_HTTP_TIMEOUT_SECONDS = 60
+DEFAULT_POSTGREST_RETRIES = 3
+_TRANSIENT_POSTGREST_STATUSES = {502, 503, 504}
 MAX_TRANSCRIPT_CHARS = 60_000
 MAX_DESCRIPTION_CHARS = 2_500
 
@@ -55,6 +57,9 @@ PACE_MIN_SECONDS = 6.0
 PACE_MAX_SECONDS = 8.0
 MAX_GEMINI_RETRIES = 3
 _TRANSIENT_GEMINI_STATUSES = {429, 503}
+
+DEFAULT_MAX_TRANSCRIPT_RETRIES = 3
+DEFAULT_TRANSCRIPT_RETRY_COOLDOWN_HOURS = 24
 
 GuidelineHubLiteral = Literal[
     "Program Design & Volume",
@@ -158,6 +163,8 @@ class CreatorVideoRow(BaseModel):
     description: str = ""
     published_at: str
     duration_seconds: int
+    status: str = "discovered"
+    transcript_retry_count: int = Field(default=0, ge=0)
 
 
 class CachedTranscriptRow(BaseModel):
@@ -272,8 +279,10 @@ class PipelineRunSummary(BaseModel):
     seemuapps_ok: int = Field(default=0, ge=0)
     supreme_coder_ok: int = Field(default=0, ge=0)
     supadata_ok: int = Field(default=0, ge=0)
+    supadata_capped: int = Field(default=0, ge=0)
     no_transcript: int = Field(default=0, ge=0)
     transcript_failed: int = Field(default=0, ge=0)
+    retried_count: int = Field(default=0, ge=0)
     pending: int = Field(default=0, ge=0)
     skipped_irrelevant: int = Field(default=0, ge=0)
     remaining_discovered: int = Field(default=0, ge=0)
@@ -290,13 +299,24 @@ class PostgrestClient:
         service_role_key: str,
         session: requests.Session | None = None,
         timeout: int = DEFAULT_HTTP_TIMEOUT_SECONDS,
+        max_retries: int = DEFAULT_POSTGREST_RETRIES,
+        sleep_fn: Callable[[float], None] = time.sleep,
+        rng: random.Random | None = None,
     ) -> None:
         self.rest_url = f"{supabase_url.rstrip('/')}/rest/v1"
         self.service_role_key = service_role_key
         self.session = session or requests.Session()
         self.timeout = timeout
+        self.max_retries = max_retries
+        self.sleep_fn = sleep_fn
+        self.rng = rng or random.Random()
 
-    def _headers(self, prefer: str | None = None) -> dict[str, str]:
+    def _headers(
+        self,
+        prefer: str | None = None,
+        *,
+        close_connection: bool = False,
+    ) -> dict[str, str]:
         headers = {
             "apikey": self.service_role_key,
             "Authorization": f"Bearer {self.service_role_key}",
@@ -304,7 +324,85 @@ class PostgrestClient:
         }
         if prefer:
             headers["Prefer"] = prefer
+        if close_connection:
+            headers["Connection"] = "close"
         return headers
+
+    def _reset_connection_pool(self) -> None:
+        """Close pooled keep-alive sockets so the next request opens a fresh connection."""
+        close_fn = getattr(self.session, "close", None)
+        if callable(close_fn):
+            close_fn()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str] | None = None,
+        prefer: str | None = None,
+        json_body: Any = None,
+        retry_on_timeout: bool = True,
+    ) -> requests.Response:
+        """Send a PostgREST request with socket-reset and backoff on transient failures."""
+        url = f"{self.rest_url}/{path.lstrip('/')}"
+        sender = getattr(self.session, method.lower())
+        retryable_exceptions: tuple[type[BaseException], ...] = (
+            (requests.exceptions.ConnectionError, requests.exceptions.Timeout)
+            if retry_on_timeout
+            else (requests.exceptions.ConnectionError,)
+        )
+
+        for attempt in range(self.max_retries + 1):
+            headers = self._headers(prefer=prefer, close_connection=attempt > 0)
+            kwargs: dict[str, Any] = {
+                "params": params,
+                "headers": headers,
+                "timeout": self.timeout,
+            }
+            if json_body is not None:
+                kwargs["json"] = json_body
+
+            try:
+                resp = sender(url, **kwargs)
+            except retryable_exceptions as exc:
+                if attempt >= self.max_retries:
+                    raise
+                self._reset_connection_pool()
+                backoff = (2**attempt) + self.rng.uniform(0.0, 1.0)
+                logger.warning(
+                    "PostgREST %s %s failed with %s (attempt %d/%d); resetting pool and retrying in %.2fs.",
+                    method.upper(),
+                    path,
+                    exc,
+                    attempt + 1,
+                    self.max_retries,
+                    backoff,
+                )
+                self.sleep_fn(backoff)
+                continue
+
+            if resp.status_code in _TRANSIENT_POSTGREST_STATUSES:
+                if attempt >= self.max_retries:
+                    resp.raise_for_status()
+                self._reset_connection_pool()
+                backoff = (2**attempt) + self.rng.uniform(0.0, 1.0)
+                logger.warning(
+                    "PostgREST %s %s returned HTTP %s (attempt %d/%d); resetting pool and retrying in %.2fs.",
+                    method.upper(),
+                    path,
+                    resp.status_code,
+                    attempt + 1,
+                    self.max_retries,
+                    backoff,
+                )
+                self.sleep_fn(backoff)
+                continue
+
+            resp.raise_for_status()
+            return resp
+
+        raise RuntimeError("Unreachable PostgREST retry state.")
 
     def fetch_creators(self, creator_slug: str | None = None) -> list[CreatorRow]:
         """Fetch creators with explicit column projection."""
@@ -313,13 +411,7 @@ class PostgrestClient:
         }
         if creator_slug:
             params["creator_slug"] = f"eq.{creator_slug}"
-        resp = self.session.get(
-            f"{self.rest_url}/creators",
-            params=params,
-            headers=self._headers(),
-            timeout=self.timeout,
-        )
-        resp.raise_for_status()
+        resp = self._request("GET", "creators", params=params)
         return [CreatorRow.model_validate(row) for row in resp.json()]
 
     def fetch_transcribed_videos(
@@ -338,13 +430,7 @@ class PostgrestClient:
         }
         if creator_id:
             params["creator_id"] = f"eq.{creator_id}"
-        resp = self.session.get(
-            f"{self.rest_url}/creator_videos",
-            params=params,
-            headers=self._headers(),
-            timeout=self.timeout,
-        )
-        resp.raise_for_status()
+        resp = self._request("GET", "creator_videos", params=params)
         return [CreatorVideoRow.model_validate(row) for row in resp.json()]
 
     def fetch_discovered_videos(
@@ -363,13 +449,36 @@ class PostgrestClient:
         }
         if creator_id:
             params["creator_id"] = f"eq.{creator_id}"
-        resp = self.session.get(
-            f"{self.rest_url}/creator_videos",
-            params=params,
-            headers=self._headers(),
-            timeout=self.timeout,
-        )
-        resp.raise_for_status()
+        resp = self._request("GET", "creator_videos", params=params)
+        return [CreatorVideoRow.model_validate(row) for row in resp.json()]
+
+    def fetch_retryable_failed_videos(
+        self,
+        limit: int,
+        max_retries: int,
+        cooldown_hours: int,
+        now_utc: datetime | None = None,
+        creator_id: str | None = None,
+    ) -> list[CreatorVideoRow]:
+        """Dequeue retry-eligible ``status = 'transcript_failed'`` videos."""
+        if limit <= 0 or max_retries <= 0:
+            return []
+        cutoff = (now_utc or datetime.now(timezone.utc)) - timedelta(hours=cooldown_hours)
+        cutoff_iso = cutoff.isoformat()
+        params: dict[str, str] = {
+            "select": (
+                "id,creator_id,external_video_id,title,description,"
+                "published_at,duration_seconds,status,transcript_retry_count"
+            ),
+            "status": "eq.transcript_failed",
+            "transcript_retry_count": f"lt.{max_retries}",
+            "or": f"(last_transcript_attempt_at.is.null,last_transcript_attempt_at.lte.{cutoff_iso})",
+            "order": "last_transcript_attempt_at.asc.nullsfirst,published_at.desc",
+            "limit": str(limit),
+        }
+        if creator_id:
+            params["creator_id"] = f"eq.{creator_id}"
+        resp = self._request("GET", "creator_videos", params=params)
         return [CreatorVideoRow.model_validate(row) for row in resp.json()]
 
     def fetch_cached_transcripts(self, video_ids: list[str]) -> dict[str, CachedTranscriptRow]:
@@ -380,13 +489,7 @@ class PostgrestClient:
             "select": "video_id,provider,is_auto_generated,segments",
             "video_id": f"in.({','.join(video_ids)})",
         }
-        resp = self.session.get(
-            f"{self.rest_url}/video_transcripts",
-            params=params,
-            headers=self._headers(),
-            timeout=self.timeout,
-        )
-        resp.raise_for_status()
+        resp = self._request("GET", "video_transcripts", params=params)
         rows = [CachedTranscriptRow.model_validate(row) for row in resp.json()]
         return {row.video_id: row for row in rows}
 
@@ -398,68 +501,62 @@ class PostgrestClient:
             "is_auto_generated": transcript.is_auto_generated,
             "segments": [seg.model_dump(mode="json") for seg in transcript.segments],
         }
-        resp = self.session.post(
-            f"{self.rest_url}/video_transcripts",
+        self._request(
+            "POST",
+            "video_transcripts",
             params={"on_conflict": "video_id"},
-            headers=self._headers(prefer="resolution=merge-duplicates,return=minimal"),
-            json=payload,
-            timeout=self.timeout,
+            prefer="resolution=merge-duplicates,return=minimal",
+            json_body=payload,
         )
-        resp.raise_for_status()
 
     def update_creator_video(self, video_id: str, fields: dict[str, Any]) -> None:
         """Patch status, summary_json, or diagnostics on ``public.creator_videos``."""
-        resp = self.session.patch(
-            f"{self.rest_url}/creator_videos",
+        self._request(
+            "PATCH",
+            "creator_videos",
             params={"id": f"eq.{video_id}"},
-            headers=self._headers(prefer="return=minimal"),
-            json=fields,
-            timeout=self.timeout,
+            prefer="return=minimal",
+            json_body=fields,
         )
-        resp.raise_for_status()
 
     def fetch_guidelines(self) -> list[GuidelineRow]:
         """Fetch the 19 canonical guideline baselines with explicit projection."""
-        resp = self.session.get(
-            f"{self.rest_url}/guidelines",
+        resp = self._request(
+            "GET",
+            "guidelines",
             params={
                 "select": (
                     "id,slug,hub,variable_name,evidence_grade,"
                     "consensus_summary,practical_prescription"
                 )
             },
-            headers=self._headers(),
-            timeout=self.timeout,
         )
-        resp.raise_for_status()
         return [GuidelineRow.model_validate(row) for row in resp.json()]
 
     def upsert_guideline_diffs(self, diffs_payload: list[dict[str, Any]]) -> None:
         """Upsert proposed guideline diffs into ``public.guideline_diffs``."""
         if not diffs_payload:
             return
-        resp = self.session.post(
-            f"{self.rest_url}/guideline_diffs",
+        self._request(
+            "POST",
+            "guideline_diffs",
             params={"on_conflict": "creator_video_id,guideline_id"},
-            headers=self._headers(prefer="resolution=merge-duplicates,return=minimal"),
-            json=diffs_payload,
-            timeout=self.timeout,
+            prefer="resolution=merge-duplicates,return=minimal",
+            json_body=diffs_payload,
         )
-        resp.raise_for_status()
 
     def upsert_study_for_review(self, payload: dict[str, Any]) -> str:
         """Upsert non-verbatim study synthesis into ``public.studies`` for ``/admin/review``."""
-        resp = self.session.post(
-            f"{self.rest_url}/studies",
+        resp = self._request(
+            "POST",
+            "studies",
             params={
                 "on_conflict": "youtube_video_id",
                 "select": "id",
             },
-            headers=self._headers(prefer="resolution=merge-duplicates,return=representation"),
-            json=payload,
-            timeout=self.timeout,
+            prefer="resolution=merge-duplicates,return=representation",
+            json_body=payload,
         )
-        resp.raise_for_status()
         data = resp.json()
         if not isinstance(data, list) or not data or "id" not in data[0]:
             raise RuntimeError("PostgREST upsert into public.studies did not return id.")
@@ -469,24 +566,22 @@ class PostgrestClient:
         """Upsert pending drift alerts into ``public.consensus_drift_alerts``."""
         if not alerts_payload:
             return
-        resp = self.session.post(
-            f"{self.rest_url}/consensus_drift_alerts",
+        self._request(
+            "POST",
+            "consensus_drift_alerts",
             params={"on_conflict": "guideline_id,trigger_study_id"},
-            headers=self._headers(prefer="resolution=merge-duplicates,return=minimal"),
-            json=alerts_payload,
-            timeout=self.timeout,
+            prefer="resolution=merge-duplicates,return=minimal",
+            json_body=alerts_payload,
         )
-        resp.raise_for_status()
 
     def count_remaining_discovered(self) -> int:
         """Count remaining ``status = 'discovered'`` rows via ``HEAD`` + ``Prefer: count=exact``."""
-        resp = self.session.head(
-            f"{self.rest_url}/creator_videos",
+        resp = self._request(
+            "HEAD",
+            "creator_videos",
             params={"select": "id", "status": "eq.discovered"},
-            headers=self._headers(prefer="count=exact"),
-            timeout=self.timeout,
+            prefer="count=exact",
         )
-        resp.raise_for_status()
         content_range = resp.headers.get("Content-Range") or resp.headers.get("content-range") or ""
         if "/" in content_range:
             total_part = content_range.split("/", 1)[1].strip()
@@ -496,14 +591,14 @@ class PostgrestClient:
 
     def insert_pipeline_run(self, summary: PipelineRunSummary) -> str:
         """Insert run telemetry into ``public.pipeline_runs``."""
-        resp = self.session.post(
-            f"{self.rest_url}/pipeline_runs",
+        resp = self._request(
+            "POST",
+            "pipeline_runs",
             params={"select": "id"},
-            headers=self._headers(prefer="return=representation"),
-            json=summary.model_dump(mode="json"),
-            timeout=self.timeout,
+            prefer="return=representation",
+            json_body=summary.model_dump(mode="json"),
+            retry_on_timeout=False,
         )
-        resp.raise_for_status()
         data = resp.json()
         if isinstance(data, list) and data and "id" in data[0]:
             return str(data[0]["id"])
@@ -863,12 +958,17 @@ def send_discord_summary(
                 "color": 15105570 if quota_exhausted else 3066993,
                 "fields": [
                     {"name": "Tier 1 (supreme_coder)", "value": str(summary.supreme_coder_ok), "inline": True},
-                    {"name": "Tier 2 (supadata)", "value": str(summary.supadata_ok), "inline": True},
+                    {
+                        "name": "Tier 2 (supadata / capped)",
+                        "value": f"{summary.supadata_ok} / {summary.supadata_capped}",
+                        "inline": True,
+                    },
                     {
                         "name": "No Transcript / Failed",
                         "value": f"{summary.no_transcript} / {summary.transcript_failed}",
                         "inline": True,
                     },
+                    {"name": "Retried Failed", "value": str(summary.retried_count), "inline": True},
                     {
                         "name": "Pending Review / Skipped Irrelevant",
                         "value": f"{summary.pending} / {summary.skipped_irrelevant}",
@@ -892,6 +992,31 @@ def send_discord_summary(
         logger.warning("Discord webhook failed (non-fatal): %s", exc)
 
 
+def _resolve_non_negative_int_env(
+    env_name: str,
+    default: int,
+    override: int | None = None,
+) -> int:
+    """Resolve a non-negative integer config value from override or environment."""
+    if override is not None:
+        if isinstance(override, bool) or not isinstance(override, int) or override < 0:
+            raise ValueError(f"{env_name} must be an integer >= 0 (got {override!r}).")
+        return override
+
+    raw = os.environ.get(env_name)
+    if raw is None or not raw.strip():
+        return default
+
+    try:
+        value = int(raw.strip())
+    except ValueError as exc:
+        raise ValueError(f"{env_name} must be an integer >= 0 (got {raw!r}).") from exc
+
+    if value < 0:
+        raise ValueError(f"{env_name} must be an integer >= 0 (got {value!r}).")
+    return value
+
+
 def run_ingestion(
     supabase_url: str,
     service_role_key: str,
@@ -904,17 +1029,38 @@ def run_ingestion(
     session: requests.Session | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
     rng: random.Random | None = None,
+    max_transcript_retries: int | None = None,
+    transcript_retry_cooldown_hours: int | None = None,
 ) -> PipelineRunSummary:
     """Execute the full transcript-drain, transcript waterfall, Gemini extraction, and telemetry run."""
+    max_retries = _resolve_non_negative_int_env(
+        "MAX_TRANSCRIPT_RETRIES",
+        DEFAULT_MAX_TRANSCRIPT_RETRIES,
+        override=max_transcript_retries,
+    )
+    cooldown_hours = _resolve_non_negative_int_env(
+        "TRANSCRIPT_RETRY_COOLDOWN_HOURS",
+        DEFAULT_TRANSCRIPT_RETRY_COOLDOWN_HOURS,
+        override=transcript_retry_cooldown_hours,
+    )
+
     started_at = datetime.now(timezone.utc).isoformat()
     active_session = session or requests.Session()
     active_rng = rng or random.Random()
-    pg = PostgrestClient(supabase_url, service_role_key, session=active_session)
+    pg = PostgrestClient(
+        supabase_url,
+        service_role_key,
+        session=active_session,
+        sleep_fn=sleep_fn,
+        rng=active_rng,
+    )
 
     supreme_coder_ok = 0
     supadata_ok = 0
+    supadata_capped = 0
     no_transcript = 0
     transcript_failed = 0
+    retried_count = 0
     pending = 0
     skipped_irrelevant = 0
     quota_exhausted = False
@@ -941,25 +1087,42 @@ def run_ingestion(
                 continue
             extraction_queue.append((video, _segments_to_text(cached.segments)))
 
-    # Step 2: Dequeue `discovered` videos up to remaining budget and run Apify waterfall.
+    # Step 2: Dequeue `discovered` and retry-eligible `transcript_failed` videos within budget.
     remaining_budget = max(0, max_videos - len(transcribed_videos))
     if remaining_budget > 0:
         discovered_videos = pg.fetch_discovered_videos(
             limit=remaining_budget,
             creator_id=target_creator_id,
         )
-        if discovered_videos:
+        retry_budget = max(0, remaining_budget - len(discovered_videos))
+        retry_videos = (
+            pg.fetch_retryable_failed_videos(
+                limit=retry_budget,
+                max_retries=max_retries,
+                cooldown_hours=cooldown_hours,
+                creator_id=target_creator_id,
+            )
+            if retry_budget > 0 and max_retries > 0
+            else []
+        )
+        retried_count = len(retry_videos)
+        retry_video_ids = {v.id for v in retry_videos}
+        candidate_videos = discovered_videos + retry_videos
+
+        if candidate_videos:
             waterfall = fetch_transcripts_waterfall(
-                [v.external_video_id for v in discovered_videos],
+                [v.external_video_id for v in candidate_videos],
                 token=apify_token,
                 supadata_api_key=supadata_api_key,
                 session=active_session,
                 sleep_fn=sleep_fn,
             )
+            attempt_at = datetime.now(timezone.utc).isoformat()
             supreme_coder_ok += waterfall.supreme_coder_ok
             supadata_ok += waterfall.supadata_ok
+            supadata_capped += waterfall.supadata_capped
 
-            for video in discovered_videos:
+            for video in candidate_videos:
                 ext_id = video.external_video_id
                 if ext_id in waterfall.no_transcript:
                     pg.update_creator_video(
@@ -967,15 +1130,23 @@ def run_ingestion(
                         {
                             "status": "no_transcript",
                             "last_error": waterfall.no_transcript[ext_id][:500],
+                            "last_transcript_attempt_at": attempt_at,
                         },
                     )
                     no_transcript += 1
                 elif ext_id in waterfall.transcript_failed:
+                    next_retry_count = (
+                        video.transcript_retry_count + 1
+                        if video.id in retry_video_ids
+                        else 0
+                    )
                     pg.update_creator_video(
                         video.id,
                         {
                             "status": "transcript_failed",
                             "last_error": waterfall.transcript_failed[ext_id][:500],
+                            "last_transcript_attempt_at": attempt_at,
+                            "transcript_retry_count": next_retry_count,
                         },
                     )
                     transcript_failed += 1
@@ -984,7 +1155,11 @@ def run_ingestion(
                     pg.upsert_video_transcript(video.id, transcript)
                     pg.update_creator_video(
                         video.id,
-                        {"status": "transcribed", "last_error": None},
+                        {
+                            "status": "transcribed",
+                            "last_error": None,
+                            "last_transcript_attempt_at": attempt_at,
+                        },
                     )
                     extraction_queue.append((video, _segments_to_text(transcript.segments)))
 
@@ -1153,8 +1328,10 @@ def run_ingestion(
         seemuapps_ok=0,
         supreme_coder_ok=supreme_coder_ok,
         supadata_ok=supadata_ok,
+        supadata_capped=supadata_capped,
         no_transcript=no_transcript,
         transcript_failed=transcript_failed,
+        retried_count=retried_count,
         pending=pending,
         skipped_irrelevant=skipped_irrelevant,
         remaining_discovered=remaining_discovered,

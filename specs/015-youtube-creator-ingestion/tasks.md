@@ -137,7 +137,7 @@
 
 - [X] T025 [P] Update `README.md` with the new `/pipeline` setup (`requests` + `pydantic`), GitHub Actions secrets list, 10-video smoke-test instructions, and Step 7 rollout documentation (`python pipeline/discover_youtube.py --activate-all --mode backfill` and the `UPDATE public.creators SET is_active = true` SQL snippet)
 - [X] T026 Run `pytest pipeline/tests/ -v` across all three unit test suites (`test_discovery_prefilter.py`, `test_apify_waterfall.py`, `test_ingest_extraction.py`) and validate local `quickstart.md` checks (`SC-002`, `SC-003`, `SC-004`)
-- [ ] T027 Execute and verify the cloud 10-video `workflow_dispatch` smoke test (`mode=backfill`, `max_videos=10`) confirming `pipeline_runs` telemetry persistence and Discord summary delivery (`SC-005`)
+- [X] T027 Execute and verify the cloud 10-video `workflow_dispatch` smoke test (`mode=backfill`, `max_videos=10`) confirming `pipeline_runs` telemetry persistence and Discord summary delivery (`SC-005`)
 
 ---
 

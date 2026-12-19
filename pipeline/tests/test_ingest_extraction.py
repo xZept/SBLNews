@@ -6,8 +6,10 @@ Zero live network calls: uses a deterministic fake ``requests.Session`` and
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import random
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,11 +19,17 @@ import requests
 import ingest_apify
 from ingest_apify import (
     CANONICAL_19_GUIDELINE_SLUGS,
+    DEFAULT_POSTGREST_RETRIES,
     EMBEDDING_DIMENSIONS,
     GeminiVideoExtraction,
+    PipelineRunSummary,
+    PostgrestClient,
+    _resolve_non_negative_int_env,
     main,
     run_ingestion,
+    send_discord_summary,
 )
+from providers.apify_transcripts import NormalizedTranscript, NormalizedTranscriptSegment
 
 
 class FakeResponse:
@@ -286,9 +294,9 @@ def test_actionable_vs_non_actionable_routing_and_zero_transcript_leakage() -> N
         if req.url.endswith("/rest/v1/guidelines"):
             return FakeResponse(200, _sample_guidelines())
         if req.url.endswith("/rest/v1/creator_videos") and req.method == "GET":
-            if req.params.get("status") == "eq.transcribed":
-                return FakeResponse(200, [])
-            return FakeResponse(200, discovered_rows)
+            if req.params.get("status") == "eq.discovered":
+                return FakeResponse(200, discovered_rows)
+            return FakeResponse(200, [])
         if req.url.endswith("/rest/v1/creator_videos") and req.method == "HEAD":
             return FakeResponse(200, headers={"Content-Range": "0-0/0"})
         if "supreme_coder~youtube-transcript-scraper" in req.url:
@@ -626,3 +634,583 @@ def test_zero_video_run_and_non_fatal_discord_failure() -> None:
     assert summary.remaining_discovered == 0
     assert len(pipeline_runs_posted) == 1
     _assert_explicit_postgrest_projection(session.calls)
+
+
+def test_fetch_retryable_failed_videos_projection_and_filters() -> None:
+    """Verify explicit projection, cooldown cutoff, max_retries, ordering, and creator filter."""
+    now_utc = datetime(2026, 12, 19, 12, 0, 0, tzinfo=timezone.utc)
+    expected_cutoff = "2026-12-18T12:00:00+00:00"
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        if req.url.endswith("/rest/v1/creator_videos") and req.method == "GET":
+            return FakeResponse(
+                200,
+                [
+                    {
+                        "id": "vid-retry-1",
+                        "creator_id": "11111111-1111-1111-1111-111111111111",
+                        "external_video_id": "retry000001",
+                        "title": "Retryable Video",
+                        "description": "",
+                        "published_at": "2026-12-15T10:00:00Z",
+                        "duration_seconds": 360,
+                        "status": "transcript_failed",
+                        "transcript_retry_count": 2,
+                    }
+                ],
+            )
+        raise AssertionError(f"Unexpected request: {req.method} {req.url}")
+
+    session = FakeSession(handler)
+    pg = PostgrestClient("https://example.supabase.co", "service-role-secret", session=session)  # type: ignore[arg-type]
+
+    assert pg.fetch_retryable_failed_videos(limit=0, max_retries=3, cooldown_hours=24, now_utc=now_utc) == []
+    assert pg.fetch_retryable_failed_videos(limit=5, max_retries=0, cooldown_hours=24, now_utc=now_utc) == []
+    assert session.calls == []
+
+    rows = pg.fetch_retryable_failed_videos(
+        limit=7,
+        max_retries=3,
+        cooldown_hours=24,
+        now_utc=now_utc,
+        creator_id="11111111-1111-1111-1111-111111111111",
+    )
+    assert len(rows) == 1
+    assert rows[0].status == "transcript_failed"
+    assert rows[0].transcript_retry_count == 2
+
+    req = session.calls[0]
+    assert req.params["select"] == (
+        "id,creator_id,external_video_id,title,description,"
+        "published_at,duration_seconds,status,transcript_retry_count"
+    )
+    assert req.params["status"] == "eq.transcript_failed"
+    assert req.params["transcript_retry_count"] == "lt.3"
+    assert req.params["or"] == (
+        f"(last_transcript_attempt_at.is.null,last_transcript_attempt_at.lte.{expected_cutoff})"
+    )
+    assert req.params["order"] == "last_transcript_attempt_at.asc.nullsfirst,published_at.desc"
+    assert req.params["limit"] == "7"
+    assert req.params["creator_id"] == "eq.11111111-1111-1111-1111-111111111111"
+    _assert_explicit_postgrest_projection(session.calls)
+
+
+def test_resolve_non_negative_int_env_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Validate non-negative integer config resolution and reject bool/negative/non-int."""
+    monkeypatch.delenv("MAX_TRANSCRIPT_RETRIES", raising=False)
+    assert _resolve_non_negative_int_env("MAX_TRANSCRIPT_RETRIES", 3) == 3
+    assert _resolve_non_negative_int_env("MAX_TRANSCRIPT_RETRIES", 3, override=0) == 0
+
+    monkeypatch.setenv("MAX_TRANSCRIPT_RETRIES", "5")
+    assert _resolve_non_negative_int_env("MAX_TRANSCRIPT_RETRIES", 3) == 5
+
+    for bad_override in (-1, True, False, "2"):
+        with pytest.raises(ValueError):
+            _resolve_non_negative_int_env("MAX_TRANSCRIPT_RETRIES", 3, override=bad_override)  # type: ignore[arg-type]
+
+    for bad_env in ("-2", "abc", "1.5"):
+        monkeypatch.setenv("MAX_TRANSCRIPT_RETRIES", bad_env)
+        with pytest.raises(ValueError):
+            _resolve_non_negative_int_env("MAX_TRANSCRIPT_RETRIES", 3)
+
+
+def test_budget_priority_single_waterfall_and_retry_state_transitions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify budget order (transcribed -> discovered -> transcript_failed), single waterfall call,
+    and state transitions for retry success, retry failure, initial failure, and permanent no-caption."""
+    transcribed_rows = [
+        {
+            "id": "vid-cached-1",
+            "creator_id": "11111111-1111-1111-1111-111111111111",
+            "external_video_id": "cached00001",
+            "title": "Cached Video",
+            "description": "",
+            "published_at": "2026-12-18T12:00:00Z",
+            "duration_seconds": 300,
+        }
+    ]
+    discovered_rows = [
+        {
+            "id": "vid-disc-fail",
+            "creator_id": "11111111-1111-1111-1111-111111111111",
+            "external_video_id": "discfail001",
+            "title": "Discovered Initial Failure",
+            "description": "",
+            "published_at": "2026-12-18T11:00:00Z",
+            "duration_seconds": 300,
+        }
+    ]
+    retry_rows = [
+        {
+            "id": "vid-retry-ok",
+            "creator_id": "11111111-1111-1111-1111-111111111111",
+            "external_video_id": "retryok0001",
+            "title": "Retry Succeeds",
+            "description": "",
+            "published_at": "2026-12-17T10:00:00Z",
+            "duration_seconds": 400,
+            "status": "transcript_failed",
+            "transcript_retry_count": 1,
+        },
+        {
+            "id": "vid-retry-fail",
+            "creator_id": "11111111-1111-1111-1111-111111111111",
+            "external_video_id": "retryfail01",
+            "title": "Retry Fails Again",
+            "description": "",
+            "published_at": "2026-12-16T10:00:00Z",
+            "duration_seconds": 400,
+            "status": "transcript_failed",
+            "transcript_retry_count": 1,
+        },
+        {
+            "id": "vid-retry-nocap",
+            "creator_id": "11111111-1111-1111-1111-111111111111",
+            "external_video_id": "retrynocap1",
+            "title": "Retry Permanent No Caption",
+            "description": "",
+            "published_at": "2026-12-15T10:00:00Z",
+            "duration_seconds": 400,
+            "status": "transcript_failed",
+            "transcript_retry_count": 2,
+        },
+    ]
+
+    waterfall_calls: list[list[str]] = []
+    queue_limits: dict[str, str] = {}
+    patches_by_id: dict[str, list[dict[str, Any]]] = {}
+    pipeline_runs_posted: list[dict[str, Any]] = []
+    discord_payloads: list[dict[str, Any]] = []
+
+    def fake_waterfall(video_ids: list[str], **kwargs: Any) -> Any:
+        waterfall_calls.append(list(video_ids))
+        ok_transcript = ingest_apify.NormalizedTranscript(
+            external_video_id="retryok0001",
+            provider="supadata",
+            is_auto_generated=False,
+            segments=[
+                ingest_apify.NormalizedTranscriptSegment(
+                    text="Perform 6-8 hard sets per session.",
+                    start=0.0,
+                    duration=4.0,
+                )
+            ],
+        )
+        return SimpleNamespace(
+            transcripts={"retryok0001": ok_transcript},
+            no_transcript={"retrynocap1": "Supadata 206: transcript-unavailable"},
+            transcript_failed={
+                "discfail001": "Tier 1 batch error",
+                "retryfail01": "Supadata cap reached",
+            },
+            supreme_coder_ok=0,
+            supadata_ok=1,
+            supadata_capped=1,
+        )
+
+    monkeypatch.setattr(ingest_apify, "fetch_transcripts_waterfall", fake_waterfall)
+
+    gemini_call_index = {"count": 0}
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        if req.url.endswith("/rest/v1/creators"):
+            return FakeResponse(200, _sample_creators())
+        if req.url.endswith("/rest/v1/guidelines"):
+            return FakeResponse(200, _sample_guidelines())
+        if req.url.endswith("/rest/v1/creator_videos") and req.method == "GET":
+            status_filter = req.params.get("status", "")
+            queue_limits[status_filter] = req.params.get("limit", "")
+            if status_filter == "eq.transcribed":
+                return FakeResponse(200, transcribed_rows)
+            if status_filter == "eq.discovered":
+                return FakeResponse(200, discovered_rows)
+            if status_filter == "eq.transcript_failed":
+                return FakeResponse(200, retry_rows)
+            return FakeResponse(200, [])
+        if req.url.endswith("/rest/v1/video_transcripts") and req.method == "GET":
+            return FakeResponse(
+                200,
+                [
+                    {
+                        "video_id": "vid-cached-1",
+                        "provider": "supreme_coder",
+                        "is_auto_generated": False,
+                        "segments": [{"text": "Cached banter.", "start": 0.0, "duration": 2.0}],
+                    }
+                ],
+            )
+        if req.url.endswith("/rest/v1/video_transcripts") and req.method == "POST":
+            return FakeResponse(201)
+        if req.url.endswith("/rest/v1/creator_videos") and req.method == "PATCH":
+            vid = req.params.get("id", "").removeprefix("eq.")
+            patches_by_id.setdefault(vid, []).append(req.json_body)
+            return FakeResponse(204)
+        if "gemini-3.5-flash-lite:generateContent" in req.url:
+            idx = gemini_call_index["count"]
+            gemini_call_index["count"] += 1
+            payload = _non_actionable_gemini_payload() if idx == 0 else _actionable_gemini_payload()
+            return FakeResponse(
+                200,
+                {"candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}}]},
+            )
+        if "gemini-embedding-001:embedContent" in req.url:
+            return FakeResponse(200, {"embedding": {"values": [0.01] * EMBEDDING_DIMENSIONS}})
+        if req.url.endswith("/rest/v1/guideline_diffs") and req.method == "POST":
+            return FakeResponse(201)
+        if req.url.endswith("/rest/v1/studies") and req.method == "POST":
+            return FakeResponse(201, [{"id": "study-retry-1"}])
+        if req.url.endswith("/rest/v1/consensus_drift_alerts") and req.method == "POST":
+            return FakeResponse(201)
+        if req.url.endswith("/rest/v1/creator_videos") and req.method == "HEAD":
+            return FakeResponse(200, headers={"Content-Range": "0-0/0"})
+        if req.url.endswith("/rest/v1/pipeline_runs") and req.method == "POST":
+            pipeline_runs_posted.append(req.json_body)
+            return FakeResponse(201, [{"id": "run-retry-1"}])
+        if "discord.test" in req.url:
+            discord_payloads.append(req.json_body)
+            return FakeResponse(204)
+        raise AssertionError(f"Unexpected request: {req.method} {req.url}")
+
+    session = FakeSession(handler)
+    summary = run_ingestion(
+        supabase_url="https://example.supabase.co",
+        service_role_key="service-role-secret",
+        gemini_api_key="gemini-test-key",
+        apify_token="apify-test-token",
+        supadata_api_key="supadata-test-key",
+        max_videos=5,
+        discord_webhook_url="https://discord.test/webhook",
+        session=session,  # type: ignore[arg-type]
+        sleep_fn=lambda _: None,
+        rng=random.Random(1),
+        max_transcript_retries=3,
+        transcript_retry_cooldown_hours=24,
+    )
+
+    # Budget allocation: 5 total -> 1 transcribed, 4 remaining for discovered (got 1), 3 remaining for retry.
+    assert queue_limits["eq.transcribed"] == "5"
+    assert queue_limits["eq.discovered"] == "4"
+    assert queue_limits["eq.transcript_failed"] == "3"
+
+    # Single waterfall invocation combining discovered + retry videos.
+    assert waterfall_calls == [["discfail001", "retryok0001", "retryfail01", "retrynocap1"]]
+
+    # Retry success: transcribed (clears last_error, stamps attempt) -> pending.
+    retry_ok_patches = patches_by_id["vid-retry-ok"]
+    assert retry_ok_patches[0]["status"] == "transcribed"
+    assert retry_ok_patches[0]["last_error"] is None
+    assert "last_transcript_attempt_at" in retry_ok_patches[0]
+    assert retry_ok_patches[1]["status"] == "pending"
+
+    # Retry failure: increments transcript_retry_count (1 -> 2) and stamps attempt.
+    retry_fail_patch = patches_by_id["vid-retry-fail"][0]
+    assert retry_fail_patch["status"] == "transcript_failed"
+    assert retry_fail_patch["transcript_retry_count"] == 2
+    assert "last_transcript_attempt_at" in retry_fail_patch
+
+    # Initial failure: sets transcript_retry_count = 0 and stamps attempt.
+    disc_fail_patch = patches_by_id["vid-disc-fail"][0]
+    assert disc_fail_patch["status"] == "transcript_failed"
+    assert disc_fail_patch["transcript_retry_count"] == 0
+    assert "last_transcript_attempt_at" in disc_fail_patch
+
+    # Retry hitting permanent no-caption: transitions immediately to no_transcript and stamps attempt.
+    retry_nocap_patch = patches_by_id["vid-retry-nocap"][0]
+    assert retry_nocap_patch["status"] == "no_transcript"
+    assert "last_transcript_attempt_at" in retry_nocap_patch
+    assert "transcript_retry_count" not in retry_nocap_patch
+
+    # Telemetry summary & pipeline_runs payload include supadata_capped and retried_count.
+    assert summary.supadata_ok == 1
+    assert summary.supadata_capped == 1
+    assert summary.retried_count == 3
+    assert summary.no_transcript == 1
+    assert summary.transcript_failed == 2
+    assert summary.pending == 1
+    assert summary.skipped_irrelevant == 1
+    assert pipeline_runs_posted[0]["supadata_capped"] == 1
+    assert pipeline_runs_posted[0]["retried_count"] == 3
+
+    # Discord embed includes Tier 2 (supadata / capped) and Retried Failed.
+    fields = {f["name"]: f["value"] for f in discord_payloads[0]["embeds"][0]["fields"]}
+    assert fields["Tier 2 (supadata / capped)"] == "1 / 1"
+    assert fields["Retried Failed"] == "3"
+
+    _assert_explicit_postgrest_projection(session.calls)
+
+
+def test_discord_summary_includes_supadata_capped_and_retried_count() -> None:
+    """Verify send_discord_summary renders new telemetry fields."""
+    discord_payloads: list[dict[str, Any]] = []
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        discord_payloads.append(req.json_body)
+        return FakeResponse(204)
+
+    summary = PipelineRunSummary(
+        supreme_coder_ok=12,
+        supadata_ok=2,
+        supadata_capped=4,
+        no_transcript=1,
+        transcript_failed=3,
+        retried_count=5,
+        pending=10,
+        skipped_irrelevant=2,
+        remaining_discovered=8,
+        started_at="2026-12-19T10:00:00+00:00",
+        finished_at="2026-12-19T10:02:05+00:00",
+    )
+    send_discord_summary(FakeSession(handler), "https://discord.test/webhook", summary)  # type: ignore[arg-type]
+
+    assert len(discord_payloads) == 1
+    fields = {f["name"]: f["value"] for f in discord_payloads[0]["embeds"][0]["fields"]}
+    assert fields["Tier 2 (supadata / capped)"] == "2 / 4"
+    assert fields["Retried Failed"] == "5"
+    assert fields["Duration"] == "125s"
+
+
+class _ClosingFakeSession(FakeSession):
+    """FakeSession variant that records connection-pool close() resets."""
+
+    def __init__(self, handler: Any) -> None:
+        super().__init__(handler)
+        self.close_calls = 0
+
+    def close(self) -> None:
+        self.close_calls += 1
+
+
+def _sample_transcript() -> NormalizedTranscript:
+    return NormalizedTranscript(
+        external_video_id="dQw4w9WgXcQ",
+        provider="supreme_coder",
+        is_auto_generated=False,
+        segments=[NormalizedTranscriptSegment(start=0.0, duration=2.5, text="Train hard.")],
+    )
+
+
+def test_postgrest_upsert_transcript_retries_on_connection_error_and_resets_pool() -> None:
+    """Verify ConnectionError write timeout triggers pool reset, Connection: close, backoff, and retry."""
+    attempts = 0
+    sleeps: list[float] = []
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise requests.exceptions.ConnectionError(
+                ("Connection aborted.", TimeoutError("The write operation timed out"))
+            )
+        return FakeResponse(201)
+
+    session = _ClosingFakeSession(handler)
+    client = PostgrestClient(
+        "https://example.supabase.co",
+        "service-key",
+        session=session,  # type: ignore[arg-type]
+        sleep_fn=sleeps.append,
+        rng=random.Random(0),
+    )
+
+    client.upsert_video_transcript("vid-1", _sample_transcript())
+
+    assert attempts == 2
+    assert session.close_calls == 1
+    assert len(sleeps) == 1
+    assert 1.0 <= sleeps[0] <= 2.0
+    assert "Connection" not in session.calls[0].headers
+    assert session.calls[1].headers.get("Connection") == "close"
+    _assert_explicit_postgrest_projection(session.calls)
+
+
+def test_postgrest_retries_on_timeout_for_reads_and_patches() -> None:
+    """Verify Timeout is retried on fetch_discovered_videos and update_creator_video."""
+    attempts = 0
+    sleeps: list[float] = []
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        nonlocal attempts
+        attempts += 1
+        if attempts in (1, 3):
+            raise requests.exceptions.ReadTimeout("timed out")
+        if req.method == "GET":
+            return FakeResponse(200, json_data=[])
+        return FakeResponse(204)
+
+    session = _ClosingFakeSession(handler)
+    client = PostgrestClient(
+        "https://example.supabase.co",
+        "service-key",
+        session=session,  # type: ignore[arg-type]
+        sleep_fn=sleeps.append,
+        rng=random.Random(0),
+    )
+
+    assert client.fetch_discovered_videos(limit=5) == []
+    client.update_creator_video("vid-1", {"status": "pending"})
+
+    assert attempts == 4
+    assert session.close_calls == 2
+    assert len(sleeps) == 2
+
+
+@pytest.mark.parametrize("status_code", [502, 503, 504])
+def test_postgrest_retries_on_transient_gateway_statuses(status_code: int) -> None:
+    """Verify HTTP 502/503/504 trigger pool reset, backoff, and retry until 2xx."""
+    attempts = 0
+    sleeps: list[float] = []
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return FakeResponse(status_code, text="Bad Gateway")
+        return FakeResponse(200, json_data=[])
+
+    session = _ClosingFakeSession(handler)
+    client = PostgrestClient(
+        "https://example.supabase.co",
+        "service-key",
+        session=session,  # type: ignore[arg-type]
+        sleep_fn=sleeps.append,
+        rng=random.Random(0),
+    )
+
+    assert client.fetch_creators() == []
+    assert attempts == 2
+    assert session.close_calls == 1
+    assert len(sleeps) == 1
+    assert session.calls[1].headers.get("Connection") == "close"
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 404, 422])
+def test_postgrest_does_not_retry_non_transient_http_errors(status_code: int) -> None:
+    """Verify non-transient 4xx responses fail immediately without retry or pool reset."""
+    sleeps: list[float] = []
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        return FakeResponse(status_code, text="client error")
+
+    session = _ClosingFakeSession(handler)
+    client = PostgrestClient(
+        "https://example.supabase.co",
+        "service-key",
+        session=session,  # type: ignore[arg-type]
+        sleep_fn=sleeps.append,
+        rng=random.Random(0),
+    )
+
+    with pytest.raises(requests.HTTPError):
+        client.fetch_creators()
+
+    assert len(session.calls) == 1
+    assert session.close_calls == 0
+    assert sleeps == []
+
+
+def test_postgrest_raises_after_exhausting_retries() -> None:
+    """Verify ConnectionError, Timeout, and 503 are raised once max_retries is exhausted."""
+    for exc_or_status in (
+        requests.exceptions.ConnectionError("reset"),
+        requests.exceptions.Timeout("timeout"),
+        503,
+    ):
+        sleeps: list[float] = []
+
+        def handler(req: RecordedRequest, target: Any = exc_or_status) -> FakeResponse:
+            if isinstance(target, int):
+                return FakeResponse(target, text="unavailable")
+            raise target
+
+        session = _ClosingFakeSession(handler)
+        client = PostgrestClient(
+            "https://example.supabase.co",
+            "service-key",
+            session=session,  # type: ignore[arg-type]
+            sleep_fn=sleeps.append,
+            rng=random.Random(0),
+        )
+
+        expected_exc = requests.HTTPError if isinstance(exc_or_status, int) else type(exc_or_status)
+        with pytest.raises(expected_exc):
+            client.upsert_video_transcript("vid-1", _sample_transcript())
+
+        assert len(session.calls) == DEFAULT_POSTGREST_RETRIES + 1
+        assert session.close_calls == DEFAULT_POSTGREST_RETRIES
+        assert len(sleeps) == DEFAULT_POSTGREST_RETRIES
+
+
+def test_postgrest_insert_pipeline_run_does_not_retry_timeout_but_retries_connection_error() -> None:
+    """Verify plain telemetry insert avoids duplicate rows on Timeout while retrying ConnectionError."""
+    summary = PipelineRunSummary(
+        started_at="2026-12-19T10:00:00+00:00",
+        finished_at="2026-12-19T10:02:00+00:00",
+    )
+
+    # Timeout: fail immediately without retrying.
+    timeout_sleeps: list[float] = []
+
+    def timeout_handler(req: RecordedRequest) -> FakeResponse:
+        raise requests.exceptions.ReadTimeout("read timed out")
+
+    timeout_session = _ClosingFakeSession(timeout_handler)
+    timeout_client = PostgrestClient(
+        "https://example.supabase.co",
+        "service-key",
+        session=timeout_session,  # type: ignore[arg-type]
+        sleep_fn=timeout_sleeps.append,
+        rng=random.Random(0),
+    )
+    with pytest.raises(requests.exceptions.Timeout):
+        timeout_client.insert_pipeline_run(summary)
+    assert len(timeout_session.calls) == 1
+    assert timeout_session.close_calls == 0
+    assert timeout_sleeps == []
+
+    # ConnectionError: safe to retry (socket died before completing write).
+    conn_attempts = 0
+    conn_sleeps: list[float] = []
+
+    def conn_handler(req: RecordedRequest) -> FakeResponse:
+        nonlocal conn_attempts
+        conn_attempts += 1
+        if conn_attempts == 1:
+            raise requests.exceptions.ConnectionError("connection dropped")
+        return FakeResponse(201, json_data=[{"id": "run-123"}])
+
+    conn_session = _ClosingFakeSession(conn_handler)
+    conn_client = PostgrestClient(
+        "https://example.supabase.co",
+        "service-key",
+        session=conn_session,  # type: ignore[arg-type]
+        sleep_fn=conn_sleeps.append,
+        rng=random.Random(0),
+    )
+    assert conn_client.insert_pipeline_run(summary) == "run-123"
+    assert conn_attempts == 2
+    assert conn_session.close_calls == 1
+    assert len(conn_sleeps) == 1
+
+
+def test_postgrest_tolerates_session_without_close_method() -> None:
+    """Verify FakeSession instances without close() do not raise AttributeError on retry."""
+    attempts = 0
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise requests.exceptions.ConnectionError("stale socket")
+        return FakeResponse(200, json_data=[])
+
+    session = FakeSession(handler)
+    client = PostgrestClient(
+        "https://example.supabase.co",
+        "service-key",
+        session=session,  # type: ignore[arg-type]
+        sleep_fn=lambda _: None,
+        rng=random.Random(0),
+    )
+    assert client.fetch_creators() == []
+    assert attempts == 2
