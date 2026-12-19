@@ -164,7 +164,7 @@ class CachedTranscriptRow(BaseModel):
     """Projected row from ``public.video_transcripts``."""
 
     video_id: str
-    provider: Literal["seemuapps", "supreme_coder"]
+    provider: Literal["supreme_coder", "supadata"]
     is_auto_generated: bool = False
     segments: list[NormalizedTranscriptSegment] = Field(min_length=1)
 
@@ -271,6 +271,7 @@ class PipelineRunSummary(BaseModel):
 
     seemuapps_ok: int = Field(default=0, ge=0)
     supreme_coder_ok: int = Field(default=0, ge=0)
+    supadata_ok: int = Field(default=0, ge=0)
     no_transcript: int = Field(default=0, ge=0)
     transcript_failed: int = Field(default=0, ge=0)
     pending: int = Field(default=0, ge=0)
@@ -861,8 +862,8 @@ def send_discord_summary(
                 "description": description,
                 "color": 15105570 if quota_exhausted else 3066993,
                 "fields": [
-                    {"name": "Tier 1 (seemuapps)", "value": str(summary.seemuapps_ok), "inline": True},
-                    {"name": "Tier 2 (supreme_coder)", "value": str(summary.supreme_coder_ok), "inline": True},
+                    {"name": "Tier 1 (supreme_coder)", "value": str(summary.supreme_coder_ok), "inline": True},
+                    {"name": "Tier 2 (supadata)", "value": str(summary.supadata_ok), "inline": True},
                     {
                         "name": "No Transcript / Failed",
                         "value": f"{summary.no_transcript} / {summary.transcript_failed}",
@@ -896,6 +897,7 @@ def run_ingestion(
     service_role_key: str,
     gemini_api_key: str,
     apify_token: str | None = None,
+    supadata_api_key: str | None = None,
     max_videos: int = 100,
     creator_slug: str | None = None,
     discord_webhook_url: str | None = None,
@@ -903,14 +905,14 @@ def run_ingestion(
     sleep_fn: Callable[[float], None] = time.sleep,
     rng: random.Random | None = None,
 ) -> PipelineRunSummary:
-    """Execute the full transcript-drain, Apify waterfall, Gemini extraction, and telemetry run."""
+    """Execute the full transcript-drain, transcript waterfall, Gemini extraction, and telemetry run."""
     started_at = datetime.now(timezone.utc).isoformat()
     active_session = session or requests.Session()
     active_rng = rng or random.Random()
     pg = PostgrestClient(supabase_url, service_role_key, session=active_session)
 
-    seemuapps_ok = 0
     supreme_coder_ok = 0
+    supadata_ok = 0
     no_transcript = 0
     transcript_failed = 0
     pending = 0
@@ -950,11 +952,12 @@ def run_ingestion(
             waterfall = fetch_transcripts_waterfall(
                 [v.external_video_id for v in discovered_videos],
                 token=apify_token,
+                supadata_api_key=supadata_api_key,
                 session=active_session,
                 sleep_fn=sleep_fn,
             )
-            seemuapps_ok += waterfall.seemuapps_ok
             supreme_coder_ok += waterfall.supreme_coder_ok
+            supadata_ok += waterfall.supadata_ok
 
             for video in discovered_videos:
                 ext_id = video.external_video_id
@@ -1147,8 +1150,9 @@ def run_ingestion(
     remaining_discovered = pg.count_remaining_discovered()
     finished_at = datetime.now(timezone.utc).isoformat()
     summary = PipelineRunSummary(
-        seemuapps_ok=seemuapps_ok,
+        seemuapps_ok=0,
         supreme_coder_ok=supreme_coder_ok,
+        supadata_ok=supadata_ok,
         no_transcript=no_transcript,
         transcript_failed=transcript_failed,
         pending=pending,
@@ -1205,6 +1209,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     apify_token = (
         os.environ.get("APIFY_TOKEN") or os.environ.get("APIFY_API_TOKEN") or ""
     ).strip() or None
+    supadata_api_key = os.environ.get("SUPADATA_API_KEY", "").strip() or None
     discord_webhook_url = os.environ.get("DISCORD_WEBHOOK_URL", "").strip() or None
 
     if not supabase_url or not service_role_key or not gemini_api_key:
@@ -1219,6 +1224,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             service_role_key=service_role_key,
             gemini_api_key=gemini_api_key,
             apify_token=apify_token,
+            supadata_api_key=supadata_api_key,
             max_videos=args.max_videos,
             creator_slug=args.creator.strip() if args.creator else None,
             discord_webhook_url=discord_webhook_url,

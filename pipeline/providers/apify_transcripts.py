@@ -1,10 +1,11 @@
-"""Two-tier Apify YouTube transcript waterfall provider.
+"""Two-tier YouTube transcript waterfall provider.
 
-Tier 1: ``seemuapps~youtube-transcript-scraper`` (strictly <= 5 URLs/request)
-Tier 2: ``supreme_coder~youtube-transcript-scraper`` (<= 25 URLs/request, transient Tier 1 failures only)
+Tier 1 (Primary): ``supreme_coder~youtube-transcript-scraper`` (<= 10 URLs/run)
+Tier 2 (Optional Fallback): Supadata ``/v1/youtube/transcript`` (when ``SUPADATA_API_KEY`` is set)
 
-Uses Apify's async run API (``POST /v2/acts/{actor_id}/runs`` -> poll
-``GET /v2/actor-runs/{run_id}`` -> read ``GET /v2/actor-runs/{run_id}/dataset/items``)
+Uses Apify's async run API (``POST /v2/acts/supreme_coder~youtube-transcript-scraper/runs`` ->
+poll ``GET /v2/actor-runs/{run_id}`` every 5s up to 300s -> always read
+``GET /v2/actor-runs/{run_id}/dataset/items`` even on ``FAILED`` or ``TIMED-OUT``)
 with native ``requests`` + ``pydantic`` + Python stdlib only.
 """
 
@@ -22,19 +23,19 @@ import requests
 from pydantic import BaseModel, Field, StringConstraints
 
 APIFY_API_BASE = "https://api.apify.com/v2"
-TIER1_ACTOR_ID = "seemuapps~youtube-transcript-scraper"
-TIER2_ACTOR_ID = "supreme_coder~youtube-transcript-scraper"
+TIER1_ACTOR_ID = "supreme_coder~youtube-transcript-scraper"
 
 TIER1_ACTOR_URL = f"{APIFY_API_BASE}/acts/{TIER1_ACTOR_ID}/runs"
-TIER2_ACTOR_URL = f"{APIFY_API_BASE}/acts/{TIER2_ACTOR_ID}/runs"
 ACTOR_RUN_URL_TEMPLATE = f"{APIFY_API_BASE}/actor-runs/{{run_id}}"
 ACTOR_RUN_ITEMS_URL_TEMPLATE = f"{APIFY_API_BASE}/actor-runs/{{run_id}}/dataset/items"
 
-TIER1_BATCH_SIZE = 5
-TIER2_BATCH_SIZE = 25
+SUPADATA_YOUTUBE_TRANSCRIPT_URL = "https://api.supadata.ai/v1/youtube/transcript"
+
+TIER1_BATCH_SIZE = 10
 POLL_INTERVAL_SECONDS = 5.0
 MAX_RUN_WAIT_SECONDS = 300.0
 DEFAULT_TIMEOUT_SECONDS = 60
+SUPADATA_TIMEOUT_SECONDS = 30
 
 _TERMINAL_RUN_STATUSES = {"SUCCEEDED", "FAILED", "TIMED-OUT", "ABORTED"}
 _VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -65,23 +66,30 @@ class NormalizedTranscriptSegment(BaseModel):
     duration: float = Field(ge=0.0)
 
 
-class NormalizedTranscript(BaseModel):
+class TranscriptResult(BaseModel):
     """Provider-agnostic normalized YouTube transcript."""
 
     external_video_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{11}$")]
-    provider: Literal["seemuapps", "supreme_coder"]
+    provider: Literal["supreme_coder", "supadata"]
     is_auto_generated: bool = False
+    language_code: str | None = None
+    snippet_count: int | None = Field(default=None, ge=0)
+    video_details: dict[str, Any] | None = None
     segments: list[NormalizedTranscriptSegment] = Field(min_length=1)
 
 
-class WaterfallResult(BaseModel):
-    """Aggregated outcome of the two-tier Apify transcript waterfall."""
+# Backwards-compatible alias
+NormalizedTranscript = TranscriptResult
 
-    transcripts: dict[str, NormalizedTranscript] = Field(default_factory=dict)
+
+class WaterfallResult(BaseModel):
+    """Aggregated outcome of the Tier 1 supreme_coder + Tier 2 Supadata waterfall."""
+
+    transcripts: dict[str, TranscriptResult] = Field(default_factory=dict)
     no_transcript: dict[str, str] = Field(default_factory=dict)
     transcript_failed: dict[str, str] = Field(default_factory=dict)
-    seemuapps_ok: int = Field(default=0, ge=0)
     supreme_coder_ok: int = Field(default=0, ge=0)
+    supadata_ok: int = Field(default=0, ge=0)
 
 
 def _resolve_apify_token(token: str | None) -> str:
@@ -89,6 +97,14 @@ def _resolve_apify_token(token: str | None) -> str:
     resolved = token or os.environ.get("APIFY_TOKEN") or os.environ.get("APIFY_API_TOKEN")
     if not resolved or not resolved.strip():
         raise ValueError("Missing Apify token: set APIFY_TOKEN or APIFY_API_TOKEN.")
+    return resolved.strip()
+
+
+def _resolve_supadata_key(api_key: str | None) -> str | None:
+    """Resolve optional Supadata API key from explicit argument or environment."""
+    resolved = api_key if api_key is not None else os.environ.get("SUPADATA_API_KEY")
+    if not resolved or not resolved.strip():
+        return None
     return resolved.strip()
 
 
@@ -161,6 +177,15 @@ def _extract_error_text(item: dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
+def _is_fallback_eligible_error(item: dict[str, Any]) -> bool:
+    """Return True if an error item is a VideoUnplayable/bot-check failure eligible for Tier 2."""
+    error_code = item.get("errorCode")
+    if isinstance(error_code, str) and error_code.strip().lower() == "videounplayable":
+        return True
+    lowered = _extract_error_text(item).lower()
+    return any(phrase in lowered for phrase in _TRANSIENT_ERROR_PHRASES)
+
+
 def _extract_language_codes(raw_langs: Any) -> list[str]:
     """Normalize ``availableLanguages`` entries (strings or dicts) into codes."""
     if not isinstance(raw_langs, list):
@@ -178,11 +203,11 @@ def _extract_language_codes(raw_langs: Any) -> list[str]:
 
 def _classify_permanent_failure(item: dict[str, Any]) -> str | None:
     """Return permanent failure reason if item has no captions or no English track."""
-    error_text = _extract_error_text(item)
-    lowered = error_text.lower()
-    if any(phrase in lowered for phrase in _TRANSIENT_ERROR_PHRASES):
+    if _is_fallback_eligible_error(item):
         return None
 
+    error_text = _extract_error_text(item)
+    lowered = error_text.lower()
     for phrase in _PERMANENT_NO_CAPTION_PHRASES:
         if phrase in lowered:
             return error_text
@@ -212,8 +237,8 @@ def _is_auto_generated(item: dict[str, Any]) -> bool:
 
 
 def _extract_raw_segments(item: dict[str, Any]) -> list[dict[str, Any]] | None:
-    """Find the raw list of segment dicts inside an Apify item."""
-    for key in ("transcript", "segments", "captions", "subtitles", "data", "items"):
+    """Find the raw list of segment dicts inside a transcript payload."""
+    for key in ("transcript", "segments", "captions", "subtitles", "content", "data", "items"):
         val = item.get(key)
         if isinstance(val, list):
             return [seg for seg in val if isinstance(seg, dict)]
@@ -234,14 +259,16 @@ def _pick_numeric(seg: dict[str, Any], keys: tuple[str, ...]) -> tuple[float | N
     return None, None
 
 
-def _uses_milliseconds(raw_segments: list[dict[str, Any]]) -> bool:
+def _uses_milliseconds(raw_segments: list[dict[str, Any]], *, force_ms: bool = False) -> bool:
     """Determine if segment timestamps/durations are encoded in milliseconds."""
+    if force_ms:
+        return True
     for seg in raw_segments:
         if any(k in seg for k in ("startMs", "offsetMs", "durationMs", "durMs")):
             return True
     # Heuristic for offset/dur schemas where values are integer milliseconds (e.g. 1500ms).
     for seg in raw_segments:
-        has_offset_dur = ("offset" in seg or "dur" in seg) and "start" not in seg and "duration" not in seg
+        has_offset_dur = ("offset" in seg or "dur" in seg) and "start" not in seg
         if has_offset_dur:
             dur_val, _ = _pick_numeric(seg, ("dur", "duration"))
             offset_val, _ = _pick_numeric(seg, ("offset", "start"))
@@ -250,17 +277,13 @@ def _uses_milliseconds(raw_segments: list[dict[str, Any]]) -> bool:
     return False
 
 
-def _normalize_transcript(
-    video_id: str,
-    item: dict[str, Any],
-    provider: Literal["seemuapps", "supreme_coder"],
-) -> NormalizedTranscript | None:
-    """Normalize an Apify actor item into ``NormalizedTranscript``, or None if empty/invalid."""
-    raw_segments = _extract_raw_segments(item)
-    if not raw_segments:
-        return None
-
-    in_ms = _uses_milliseconds(raw_segments)
+def _normalize_segments(
+    raw_segments: list[dict[str, Any]],
+    *,
+    force_ms: bool = False,
+) -> list[NormalizedTranscriptSegment]:
+    """Convert raw segment dicts into validated ``NormalizedTranscriptSegment`` objects."""
+    in_ms = _uses_milliseconds(raw_segments, force_ms=force_ms)
     scale = 0.001 if in_ms else 1.0
 
     normalized_segments: list[NormalizedTranscriptSegment] = []
@@ -285,14 +308,73 @@ def _normalize_transcript(
                 duration=round(dur_sec, 3),
             )
         )
+    return normalized_segments
+
+
+def _normalize_supreme_coder_item(video_id: str, item: dict[str, Any]) -> TranscriptResult | None:
+    """Normalize a ``supreme_coder`` dataset item into ``TranscriptResult``."""
+    raw_segments = _extract_raw_segments(item)
+    if not raw_segments:
+        return None
+
+    normalized_segments = _normalize_segments(raw_segments)
+    if not normalized_segments:
+        return None
+
+    raw_lang = item.get("languageCode") or item.get("language")
+    language_code = raw_lang.strip() if isinstance(raw_lang, str) and raw_lang.strip() else None
+
+    raw_count = item.get("snippetCount")
+    snippet_count = (
+        int(raw_count)
+        if isinstance(raw_count, (int, float)) and not isinstance(raw_count, bool) and raw_count >= 0
+        else len(normalized_segments)
+    )
+
+    raw_details = item.get("videoDetails")
+    video_details = raw_details if isinstance(raw_details, dict) else None
+
+    return TranscriptResult(
+        external_video_id=video_id,
+        provider="supreme_coder",
+        is_auto_generated=_is_auto_generated(item),
+        language_code=language_code,
+        snippet_count=snippet_count,
+        video_details=video_details,
+        segments=normalized_segments,
+    )
+
+
+def _normalize_supadata_payload(video_id: str, payload: Any) -> TranscriptResult | None:
+    """Normalize a Supadata ``/v1/youtube/transcript`` JSON payload into ``TranscriptResult``."""
+    if not isinstance(payload, dict):
+        return None
+
+    raw_lang = payload.get("lang") or payload.get("languageCode")
+    language_code = raw_lang.strip() if isinstance(raw_lang, str) and raw_lang.strip() else "en"
+
+    content = payload.get("content")
+    normalized_segments: list[NormalizedTranscriptSegment] = []
+    if isinstance(content, str):
+        cleaned = content.strip()
+        if cleaned:
+            normalized_segments = [NormalizedTranscriptSegment(text=cleaned, start=0.0, duration=0.0)]
+    else:
+        raw_segments = _extract_raw_segments(payload)
+        if raw_segments:
+            # Supadata segment offsets & durations are in milliseconds when offset is used.
+            has_offset = any("offset" in seg and "start" not in seg for seg in raw_segments)
+            normalized_segments = _normalize_segments(raw_segments, force_ms=has_offset)
 
     if not normalized_segments:
         return None
 
-    return NormalizedTranscript(
+    return TranscriptResult(
         external_video_id=video_id,
-        provider=provider,
-        is_auto_generated=_is_auto_generated(item),
+        provider="supadata",
+        is_auto_generated=_is_auto_generated(payload),
+        language_code=language_code,
+        snippet_count=len(normalized_segments),
         segments=normalized_segments,
     )
 
@@ -418,20 +500,64 @@ def _post_apify_batch(
     return items, None
 
 
+def _fetch_supadata_transcript(
+    session: requests.Session,
+    video_id: str,
+    api_key: str,
+) -> tuple[TranscriptResult | None, str | None]:
+    """Fetch a single video transcript from Supadata Tier 2 fallback."""
+    headers = {
+        "x-api-key": api_key,
+        "Accept": "application/json",
+    }
+    params = {
+        "url": _youtube_url(video_id),
+        "lang": "en",
+    }
+    try:
+        resp = session.get(
+            SUPADATA_YOUTUBE_TRANSCRIPT_URL,
+            params=params,
+            headers=headers,
+            timeout=SUPADATA_TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as exc:
+        return None, f"Supadata RequestException: {exc}"
+
+    if not (200 <= resp.status_code < 300):
+        return None, f"Supadata HTTP {resp.status_code}: {resp.text[:200]}"
+
+    try:
+        payload = resp.json()
+    except ValueError as exc:
+        return None, f"Supadata invalid JSON response: {exc}"
+
+    transcript = _normalize_supadata_payload(video_id, payload)
+    if transcript is None:
+        return None, "Supadata returned empty or unparseable transcript"
+
+    return transcript, None
+
+
 def fetch_transcripts_waterfall(
     video_ids: list[str],
     token: str | None = None,
+    supadata_api_key: str | None = None,
     session: requests.Session | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
     monotonic_fn: Callable[[], float] = time.monotonic,
 ) -> WaterfallResult:
-    """Fetch English YouTube transcripts via the two-tier Apify waterfall.
+    """Fetch English YouTube transcripts via ``supreme_coder`` (Tier 1) + Supadata (Tier 2).
 
-    Tier 1 (``seemuapps~youtube-transcript-scraper``) processes all ``video_ids``
-    in strict chunks of <= 5 URLs. Permanent caption failures are recorded in
-    ``no_transcript`` and never retried. Transient failures and dropped URLs are
-    routed to Tier 2 (``supreme_coder~youtube-transcript-scraper``) in batches of
-    <= 25 URLs.
+    Tier 1 (``supreme_coder~youtube-transcript-scraper``) processes ``video_ids`` in
+    batches of <= 10 URLs via Apify's async run API, reading dataset items even on
+    ``FAILED`` or ``TIMED-OUT`` runs. Permanent caption failures are recorded in
+    ``no_transcript`` and NEVER routed to Tier 2.
+
+    Videos where ``supreme_coder`` returns ``VideoUnplayable`` (bot check) or drops
+    the URL from the dataset are routed to optional Tier 2 Supadata fallback when
+    ``SUPADATA_API_KEY`` is configured; otherwise (or if Supadata fails) they are
+    marked ``transcript_failed`` with ``last_error``.
     """
     unique_ids = list(dict.fromkeys(video_ids))
     result = WaterfallResult()
@@ -439,20 +565,19 @@ def fetch_transcripts_waterfall(
         return result
 
     resolved_token = _resolve_apify_token(token)
+    resolved_supadata_key = _resolve_supadata_key(supadata_api_key)
     headers = _build_headers(resolved_token)
 
-    transient_queue: list[str] = []
+    fallback_queue: list[str] = []
     tier1_errors: dict[str, str] = {}
 
     session_ctx = nullcontext(session) if session is not None else requests.Session()
     with session_ctx as active_session:
-        # Tier 1: seemuapps~youtube-transcript-scraper (<= 5 URLs per request)
-        for chunk in _chunked(unique_ids, TIER1_BATCH_SIZE):
+        # Tier 1 Primary: supreme_coder~youtube-transcript-scraper (<= 10 URLs per run)
+        for batch in _chunked(unique_ids, TIER1_BATCH_SIZE):
             payload = {
-                "videoUrls": [_youtube_url(vid) for vid in chunk],
-                "languages": ["en"],
-                "preferManualCaptions": True,
-                "proxyMode": "auto",
+                "urls": [{"url": _youtube_url(vid)} for vid in batch],
+                "outputFormat": "json",
             }
             items, batch_err = _post_apify_batch(
                 active_session,
@@ -464,58 +589,9 @@ def fetch_transcripts_waterfall(
             )
             if batch_err is not None or items is None:
                 err_msg = batch_err or "Tier 1 empty response"
-                for vid in chunk:
-                    transient_queue.append(vid)
-                    tier1_errors[vid] = err_msg
-                continue
-
-            seen_in_chunk: set[str] = set()
-            for item in items:
-                vid = _extract_item_video_id(item)
-                if vid is None or vid not in chunk or vid in seen_in_chunk:
-                    continue
-                seen_in_chunk.add(vid)
-
-                transcript = _normalize_transcript(vid, item, provider="seemuapps")
-                if transcript is not None:
-                    result.transcripts[vid] = transcript
-                    result.seemuapps_ok += 1
-                    continue
-
-                perm_reason = _classify_permanent_failure(item)
-                if perm_reason is not None:
-                    result.no_transcript[vid] = perm_reason
-                    continue
-
-                err_text = _extract_error_text(item) or "Tier 1 empty or error payload"
-                transient_queue.append(vid)
-                tier1_errors[vid] = err_text
-
-            for vid in chunk:
-                if vid not in seen_in_chunk:
-                    transient_queue.append(vid)
-                    tier1_errors[vid] = "Dropped URL from Tier 1 response"
-
-        # Tier 2: supreme_coder~youtube-transcript-scraper (<= 25 URLs per request)
-        for batch in _chunked(transient_queue, TIER2_BATCH_SIZE):
-            payload = {
-                "urls": [{"url": _youtube_url(vid)} for vid in batch],
-                "outputFormat": "json",
-            }
-            items, batch_err = _post_apify_batch(
-                active_session,
-                TIER2_ACTOR_URL,
-                payload,
-                headers,
-                sleep_fn=sleep_fn,
-                monotonic_fn=monotonic_fn,
-            )
-            if batch_err is not None or items is None:
                 for vid in batch:
-                    result.transcript_failed[vid] = (
-                        f"Tier 2 {batch_err or 'empty response'} "
-                        f"(Tier 1: {tier1_errors.get(vid, 'unknown')})"
-                    )
+                    fallback_queue.append(vid)
+                    tier1_errors[vid] = err_msg
                 continue
 
             seen_in_batch: set[str] = set()
@@ -525,7 +601,7 @@ def fetch_transcripts_waterfall(
                     continue
                 seen_in_batch.add(vid)
 
-                transcript = _normalize_transcript(vid, item, provider="supreme_coder")
+                transcript = _normalize_supreme_coder_item(vid, item)
                 if transcript is not None:
                     result.transcripts[vid] = transcript
                     result.supreme_coder_ok += 1
@@ -536,13 +612,38 @@ def fetch_transcripts_waterfall(
                     result.no_transcript[vid] = perm_reason
                     continue
 
-                err_text = _extract_error_text(item) or "Tier 2 empty or error payload"
-                result.transcript_failed[vid] = err_text
+                err_text = _extract_error_text(item) or "Tier 1 empty or error payload"
+                if _is_fallback_eligible_error(item):
+                    fallback_queue.append(vid)
+                    tier1_errors[vid] = err_text
+                else:
+                    result.transcript_failed[vid] = err_text
 
             for vid in batch:
                 if vid not in seen_in_batch:
-                    result.transcript_failed[vid] = (
-                        f"Dropped URL from Tier 2 response (Tier 1: {tier1_errors.get(vid, 'unknown')})"
-                    )
+                    fallback_queue.append(vid)
+                    tier1_errors[vid] = "Dropped URL from Tier 1 response"
+
+        # Tier 2 Optional Fallback: Supadata (only for VideoUnplayable or dropped URLs)
+        for vid in fallback_queue:
+            tier1_err = tier1_errors.get(vid, "unknown")
+            if not resolved_supadata_key:
+                result.transcript_failed[vid] = (
+                    f"{tier1_err} (Supadata fallback not configured)"
+                )
+                continue
+
+            supadata_transcript, supadata_err = _fetch_supadata_transcript(
+                active_session,
+                vid,
+                resolved_supadata_key,
+            )
+            if supadata_transcript is not None:
+                result.transcripts[vid] = supadata_transcript
+                result.supadata_ok += 1
+            else:
+                result.transcript_failed[vid] = (
+                    f"Tier 1: {tier1_err} | Tier 2: {supadata_err or 'Supadata failed'}"
+                )
 
     return result

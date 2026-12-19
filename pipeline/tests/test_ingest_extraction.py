@@ -291,20 +291,24 @@ def test_actionable_vs_non_actionable_routing_and_zero_transcript_leakage() -> N
             return FakeResponse(200, discovered_rows)
         if req.url.endswith("/rest/v1/creator_videos") and req.method == "HEAD":
             return FakeResponse(200, headers={"Content-Range": "0-0/0"})
-        if "seemuapps~youtube-transcript-scraper" in req.url:
+        if "supreme_coder~youtube-transcript-scraper" in req.url:
             assert req.headers.get("Authorization") == "Bearer apify-test-token"
-            return FakeResponse(201, {"data": {"id": "run-seemu-1", "status": "SUCCEEDED"}})
-        if req.url.endswith("/actor-runs/run-seemu-1/dataset/items") and req.method == "GET":
+            return FakeResponse(201, {"data": {"id": "run-supreme-1", "status": "SUCCEEDED"}})
+        if req.url.endswith("/actor-runs/run-supreme-1/dataset/items") and req.method == "GET":
             assert req.headers.get("Authorization") == "Bearer apify-test-token"
             return FakeResponse(
                 200,
                 [
                     {
-                        "videoId": "dQw4w9WgXcQ",
+                        "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                        "languageCode": "en",
+                        "snippetCount": 1,
                         "transcript": [{"text": raw_secret_transcript_a, "start": 0.0, "duration": 5.0}],
                     },
                     {
-                        "videoId": "jNQXAC9IVRw",
+                        "videoUrl": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                        "languageCode": "en",
+                        "snippetCount": 1,
                         "transcript": [{"text": raw_secret_transcript_b, "start": 0.0, "duration": 5.0}],
                     },
                 ],
@@ -354,7 +358,9 @@ def test_actionable_vs_non_actionable_routing_and_zero_transcript_leakage() -> N
         rng=random.Random(42),
     )
 
-    assert summary.seemuapps_ok == 2
+    assert summary.seemuapps_ok == 0
+    assert summary.supreme_coder_ok == 2
+    assert summary.supadata_ok == 0
     assert summary.pending == 1
     assert summary.skipped_irrelevant == 1
     assert summary.remaining_discovered == 0
@@ -419,7 +425,7 @@ def test_transcribed_queue_resumption_without_apify_call() -> None:
                 [
                     {
                         "video_id": "vid-transcribed-1",
-                        "provider": "seemuapps",
+                        "provider": "supreme_coder",
                         "is_auto_generated": False,
                         "segments": [{"text": "Cached training advice.", "start": 0.0, "duration": 3.0}],
                     }
@@ -456,6 +462,7 @@ def test_transcribed_queue_resumption_without_apify_call() -> None:
     assert summary.skipped_irrelevant == 1
     assert summary.seemuapps_ok == 0
     assert summary.supreme_coder_ok == 0
+    assert summary.supadata_ok == 0
     assert summary.remaining_discovered == 3
     _assert_explicit_postgrest_projection(session.calls)
 
@@ -503,13 +510,13 @@ def test_429_503_backoff_and_clean_daily_quota_exit(monkeypatch: pytest.MonkeyPa
                 [
                     {
                         "video_id": "vid-1",
-                        "provider": "seemuapps",
+                        "provider": "supreme_coder",
                         "is_auto_generated": False,
                         "segments": [{"text": "Video one text", "start": 0.0, "duration": 2.0}],
                     },
                     {
                         "video_id": "vid-2",
-                        "provider": "seemuapps",
+                        "provider": "supadata",
                         "is_auto_generated": False,
                         "segments": [{"text": "Video two text", "start": 0.0, "duration": 2.0}],
                     },
@@ -611,6 +618,7 @@ def test_zero_video_run_and_non_fatal_discord_failure() -> None:
 
     assert summary.seemuapps_ok == 0
     assert summary.supreme_coder_ok == 0
+    assert summary.supadata_ok == 0
     assert summary.no_transcript == 0
     assert summary.transcript_failed == 0
     assert summary.pending == 0

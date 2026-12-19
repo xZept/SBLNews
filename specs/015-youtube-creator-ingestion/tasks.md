@@ -85,6 +85,14 @@
 - [X] T028 [US2] Update `pipeline/providers/apify_transcripts.py` to replace `run-sync-get-dataset-items` with Apify's async run pattern (`POST /v2/acts/{actor_id}/runs` -> poll `GET /v2/actor-runs/{run_id}` every 5s up to 300s until `SUCCEEDED|FAILED|TIMED-OUT|ABORTED` -> always read `GET /v2/actor-runs/{run_id}/dataset/items` even on `FAILED`/`TIMED-OUT`), reduce Tier 1 (`seemuapps`) chunk size to `<= 5` URLs, parse `supreme_coder` verified output fields (`videoUrl`, `transcript`, `languageCode`, `snippetCount`, `videoDetails` / error `inputUrl`, `videoId`, `errorCode`, `error`), and classify `VideoUnplayable` or `"Sign in to confirm you're not a bot"` as transient `transcript_failed` (retriable), not `no_transcript`
 - [X] T029 [P] [US2] Update `pipeline/tests/test_apify_waterfall.py` to cover async run polling, unconditional dataset item reads on `FAILED` and `TIMED-OUT` runs, 5-URL `seemuapps` chunking, and `VideoUnplayable` / bot-check -> `transcript_failed` classification
 
+### Tier 1 Promotion & Supadata Fallback Amendment
+
+- [X] T030 [US2] Retire `seemuapps~youtube-transcript-scraper` and promote `supreme_coder~youtube-transcript-scraper` to Tier 1 Primary in `pipeline/providers/apify_transcripts.py` (`<= 10`-URL batches `{"urls": [{"url": u} for u in batch], "outputFormat": "json"}`, async run + 5s poll up to 300s + unconditional `/dataset/items` read on `FAILED`/`TIMED-OUT`, normalizing `videoUrl`, `transcript`, `languageCode`, `snippetCount`, `videoDetails` into `TranscriptResult(provider="supreme_coder", ...)`)
+- [X] T031 [US2] Add optional Tier 2 Supadata fallback (`SUPADATA_API_KEY`) in `pipeline/providers/apify_transcripts.py`: route ONLY `errorCode == "VideoUnplayable"` (bot check) or dropped URLs (NEVER permanent `no_transcript` errors) to `GET https://api.supadata.ai/v1/youtube/transcript?url=<url>&lang=en` (`x-api-key: $SUPADATA_API_KEY`), normalize to `TranscriptResult(provider="supadata", ...)`, or mark `transcript_failed` (retriable) with `last_error` when Supadata fails or is unconfigured
+- [X] T032 [US3] Update `pipeline/ingest_apify.py` (remove `seemuapps` references, support `provider="supadata"`, report `supreme_coder_ok` and `supadata_ok` in `pipeline_runs` and Discord summary while keeping `seemuapps_ok=0` for schema backwards compatibility) and add schema migration for `supadata_ok` / `provider='supadata'`
+- [X] T033 [P] [US2] Update `pipeline/tests/test_apify_waterfall.py` (and `pipeline/tests/test_ingest_extraction.py`) to test `supreme_coder` async polling + partial dataset preservation on `FAILED`, routing `VideoUnplayable` and dropped URLs to Supadata fallback, skipping fallback on permanent `no_transcript` errors, and `pipeline_runs`/Discord telemetry
+- [X] T034 Run `pytest` across `pipeline/tests/` to verify all tests pass
+
 **Checkpoint**: User Story 2 waterfall logic and unit tests pass 100% (`SC-003`, `SC-004`).
 
 ---
