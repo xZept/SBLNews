@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta, timezone
+import json
 import logging
 import os
 import random
@@ -49,13 +50,16 @@ EMBEDDING_DIMENSIONS = 768
 DEFAULT_HTTP_TIMEOUT_SECONDS = 60
 DEFAULT_POSTGREST_RETRIES = 3
 _TRANSIENT_POSTGREST_STATUSES = {502, 503, 504}
+_POSTGREST_ERROR_BODY_MAX_CHARS = 500
+_POSTGREST_SCHEMA_ERROR_CODES = ("PGRST204", "PGRST205", "42703", "42P01")
 MAX_TRANSCRIPT_CHARS = 60_000
 MAX_DESCRIPTION_CHARS = 2_500
 
 PACE_MIN_SECONDS = 6.0
 PACE_MAX_SECONDS = 8.0
-MAX_GEMINI_RETRIES = 3
-_TRANSIENT_GEMINI_STATUSES = {429, 503}
+MAX_GEMINI_RETRIES = 5
+MAX_GEMINI_BACKOFF_SECONDS = 60.0
+_TRANSIENT_GEMINI_STATUSES = {408, 429, 500, 502, 503, 504}
 
 DEFAULT_MAX_TRANSCRIPT_RETRIES = 3
 DEFAULT_TRANSCRIPT_RETRY_COOLDOWN_HOURS = 24
@@ -140,6 +144,10 @@ class GeminiDailyQuotaExhausted(RuntimeError):
     """Raised when Gemini reports daily quota exhaustion or exhausts 429 retries."""
 
 
+class GeminiTransientUnavailableError(RuntimeError):
+    """Raised when Gemini remains unavailable after exhausting transient retries."""
+
+
 class CreatorRow(BaseModel):
     """Projected row from ``public.creators``."""
 
@@ -169,9 +177,32 @@ class CachedTranscriptRow(BaseModel):
     """Projected row from ``public.video_transcripts``."""
 
     video_id: str
-    provider: Literal["supreme_coder", "supadata"]
+    provider: Literal["seemuapps", "supreme_coder", "supadata"]
     is_auto_generated: bool = False
     segments: list[NormalizedTranscriptSegment] = Field(min_length=1)
+
+
+class StudyForReanalysisRow(BaseModel):
+    """Projected row from ``public.studies`` for cached-transcript re-analysis."""
+
+    id: str
+    youtube_video_id: str
+    channel_id: str | None = None
+    creator_name: str
+    publication_status: str
+    published_at: str
+    duration_seconds: int | None = None
+
+
+_REANALYSIS_FORBIDDEN_STUDY_COLUMNS: frozenset[str] = frozenset(
+    {
+        "publication_status",
+        "upvote_count",
+        "comment_count",
+        "ingestion_source",
+        "youtube_video_id",
+    }
+)
 
 
 class GuidelineRow(BaseModel):
@@ -270,8 +301,68 @@ class PipelineRunSummary(BaseModel):
     pending: int = Field(default=0, ge=0)
     skipped_irrelevant: int = Field(default=0, ge=0)
     remaining_discovered: int = Field(default=0, ge=0)
+    run_mode: Literal["ingest", "reanalyze"] = "ingest"
+    reanalyzed_count: int = Field(default=0, ge=0)
+    skipped_no_transcript: int = Field(default=0, ge=0)
     started_at: str
     finished_at: str
+
+
+def _truncate_error_body(text: str | None, max_chars: int = _POSTGREST_ERROR_BODY_MAX_CHARS) -> str:
+    """Return a bounded, single-line snippet of an HTTP error body without touching headers."""
+    if not text:
+        return ""
+    cleaned = text.replace("\x00", "").strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    return f"{cleaned[:max_chars]}..."
+
+
+def _sanitize_db_text(value: str, max_chars: int = 500) -> str:
+    """Strip Postgres-unsafe NUL bytes and bound error text length."""
+    return value.replace("\x00", "")[:max_chars]
+
+
+def _is_postgrest_schema_error(exc: requests.exceptions.HTTPError) -> bool:
+    """Return True when a PostgREST HTTP error indicates schema/cache drift affecting all rows."""
+    resp = getattr(exc, "response", None)
+    body = getattr(resp, "text", "") or ""
+    if body:
+        try:
+            payload = json.loads(body)
+            if isinstance(payload, dict) and str(payload.get("code", "")).upper() in _POSTGREST_SCHEMA_ERROR_CODES:
+                return True
+        except ValueError:
+            pass
+    haystack = f"{body} {exc}".upper()
+    return any(code in haystack for code in _POSTGREST_SCHEMA_ERROR_CODES)
+
+
+def _raise_for_status_with_body(
+    method: str,
+    path: str,
+    resp: requests.Response,
+) -> None:
+    """Log PostgREST error body (never request headers/secrets) and raise HTTPError."""
+    if resp.status_code < 400:
+        return
+    body_snippet = _truncate_error_body(getattr(resp, "text", ""))
+    logger.error(
+        "PostgREST %s %s failed with HTTP %s: %s",
+        method.upper(),
+        path,
+        resp.status_code,
+        body_snippet or "<empty body>",
+    )
+    try:
+        resp.raise_for_status()
+    except requests.exceptions.HTTPError as exc:
+        if body_snippet and body_snippet not in str(exc):
+            raise requests.exceptions.HTTPError(
+                f"{exc} | body={body_snippet}",
+                response=resp,
+            ) from exc
+        raise
 
 
 class PostgrestClient:
@@ -368,7 +459,7 @@ class PostgrestClient:
 
             if resp.status_code in _TRANSIENT_POSTGREST_STATUSES:
                 if attempt >= self.max_retries:
-                    resp.raise_for_status()
+                    _raise_for_status_with_body(method, path, resp)
                 self._reset_connection_pool()
                 backoff = (2**attempt) + self.rng.uniform(0.0, 1.0)
                 logger.warning(
@@ -383,7 +474,7 @@ class PostgrestClient:
                 self.sleep_fn(backoff)
                 continue
 
-            resp.raise_for_status()
+            _raise_for_status_with_body(method, path, resp)
             return resp
 
         raise RuntimeError("Unreachable PostgREST retry state.")
@@ -465,7 +556,12 @@ class PostgrestClient:
         resp = self._request("GET", "creator_videos", params=params)
         return [CreatorVideoRow.model_validate(row) for row in resp.json()]
 
-    def fetch_cached_transcripts(self, video_ids: list[str]) -> dict[str, CachedTranscriptRow]:
+    def fetch_cached_transcripts(
+        self,
+        video_ids: list[str],
+        *,
+        skip_invalid: bool = False,
+    ) -> dict[str, CachedTranscriptRow]:
         """Read cached normalized segments from ``public.video_transcripts``."""
         if not video_ids:
             return {}
@@ -474,8 +570,139 @@ class PostgrestClient:
             "video_id": f"in.({','.join(video_ids)})",
         }
         resp = self._request("GET", "video_transcripts", params=params)
-        rows = [CachedTranscriptRow.model_validate(row) for row in resp.json()]
-        return {row.video_id: row for row in rows}
+        result: dict[str, CachedTranscriptRow] = {}
+        for raw_row in resp.json():
+            try:
+                row = CachedTranscriptRow.model_validate(raw_row)
+            except ValidationError as exc:
+                if not skip_invalid:
+                    raise
+                logger.warning(
+                    "Skipping invalid cached transcript row for video_id=%s: %s",
+                    raw_row.get("video_id") if isinstance(raw_row, dict) else "<unknown>",
+                    exc,
+                )
+                continue
+            result[row.video_id] = row
+        return result
+
+    def fetch_studies_for_reanalysis(
+        self,
+        limit: int,
+        status: Literal["published", "pending", "all"] = "published",
+        channel_id: str | None = None,
+    ) -> list[StudyForReanalysisRow]:
+        """Fetch existing ``public.studies`` rows for zero-credit cached re-analysis."""
+        if limit <= 0:
+            return []
+        status_filter_map = {
+            "published": "eq.published",
+            "pending": "eq.pending",
+            "all": "in.(published,pending)",
+        }
+        if status not in status_filter_map:
+            raise ValueError(
+                f"Invalid reanalysis status {status!r}; expected one of published, pending, all."
+            )
+        params: dict[str, str] = {
+            "select": (
+                "id,youtube_video_id,channel_id,creator_name,"
+                "publication_status,published_at,duration_seconds"
+            ),
+            "publication_status": status_filter_map[status],
+            "youtube_video_id": "not.is.null",
+            "order": "published_at.desc",
+            "limit": str(limit),
+        }
+        if channel_id:
+            params["channel_id"] = f"eq.{channel_id}"
+        resp = self._request("GET", "studies", params=params)
+        return [StudyForReanalysisRow.model_validate(row) for row in resp.json()]
+
+    def fetch_creator_videos_by_external_ids(
+        self,
+        external_ids: list[str],
+    ) -> dict[str, CreatorVideoRow]:
+        """Fetch ``public.creator_videos`` rows keyed by ``external_video_id``."""
+        if not external_ids:
+            return {}
+        params = {
+            "select": (
+                "id,creator_id,external_video_id,title,description,"
+                "published_at,duration_seconds,status"
+            ),
+            "external_video_id": f"in.({','.join(external_ids)})",
+        }
+        resp = self._request("GET", "creator_videos", params=params)
+        rows = [CreatorVideoRow.model_validate(row) for row in resp.json()]
+        return {row.external_video_id: row for row in rows}
+
+    def patch_study_extraction(self, study_id: str, fields: dict[str, Any]) -> None:
+        """Column-scoped PATCH on ``public.studies`` preserving visibility and community fields."""
+        forbidden = _REANALYSIS_FORBIDDEN_STUDY_COLUMNS.intersection(fields.keys())
+        if forbidden:
+            raise ValueError(
+                f"patch_study_extraction refused to modify protected columns: {sorted(forbidden)}"
+            )
+        self._request(
+            "PATCH",
+            "studies",
+            params={"id": f"eq.{study_id}"},
+            prefer="return=minimal",
+            json_body=fields,
+        )
+
+    def insert_guideline_diffs_ignore_duplicates(
+        self,
+        diffs_payload: list[dict[str, Any]],
+    ) -> None:
+        """Insert pending guideline diffs without overwriting resolved records."""
+        if not diffs_payload:
+            return
+        self._request(
+            "POST",
+            "guideline_diffs",
+            params={"on_conflict": "creator_video_id,guideline_id"},
+            prefer="resolution=ignore-duplicates,return=minimal",
+            json_body=diffs_payload,
+        )
+
+    def insert_consensus_drift_alerts_ignore_duplicates(
+        self,
+        alerts_payload: list[dict[str, Any]],
+    ) -> None:
+        """Insert pending drift alerts without overwriting resolved records."""
+        if not alerts_payload:
+            return
+        self._request(
+            "POST",
+            "consensus_drift_alerts",
+            params={"on_conflict": "guideline_id,trigger_study_id"},
+            prefer="resolution=ignore-duplicates,return=minimal",
+            json_body=alerts_payload,
+        )
+
+    def invalidate_ai_search_cache(
+        self,
+        channel_id: str | None = None,
+        study_ids: list[str] | None = None,
+        creator_tokens: list[str] | None = None,
+        clear_all: bool = False,
+    ) -> int:
+        """Invoke ``public.invalidate_ai_search_cache`` RPC and return deleted row count."""
+        payload = {
+            "p_channel_id": channel_id,
+            "p_study_ids": study_ids,
+            "p_creator_tokens": creator_tokens,
+            "p_clear_all": clear_all,
+        }
+        resp = self._request(
+            "POST",
+            "rpc/invalidate_ai_search_cache",
+            json_body=payload,
+        )
+        data = resp.json()
+        return data if isinstance(data, int) and not isinstance(data, bool) else 0
 
     def upsert_video_transcript(self, video_id: str, transcript: NormalizedTranscript) -> None:
         """Upsert private normalized caption segments into ``public.video_transcripts``."""
@@ -765,6 +992,23 @@ def _is_daily_quota_error(status_code: int, body_text: str) -> bool:
     return False
 
 
+def _gemini_retry_backoff(
+    attempt: int,
+    rng: random.Random,
+    retry_after_header: str | None = None,
+) -> float:
+    """Compute capped exponential backoff with jitter, honoring numeric Retry-After."""
+    if retry_after_header:
+        try:
+            retry_after = float(retry_after_header.strip())
+            if retry_after >= 0:
+                return min(MAX_GEMINI_BACKOFF_SECONDS, retry_after) + rng.uniform(0.0, 2.0)
+        except ValueError:
+            pass
+    base = min(MAX_GEMINI_BACKOFF_SECONDS, float(2 ** (attempt + 1)))
+    return base + rng.uniform(0.0, 2.0)
+
+
 def _post_gemini_with_retry(
     session: requests.Session,
     url: str,
@@ -774,21 +1018,45 @@ def _post_gemini_with_retry(
     rng: random.Random,
     timeout: int = DEFAULT_HTTP_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
-    """POST to Gemini ``v1beta`` REST API with exponential backoff and daily-quota detection."""
+    """POST to Gemini ``v1beta`` REST API with capped backoff and transient circuit-breaking."""
     headers = {
         "x-goog-api-key": api_key,
         "Content-Type": "application/json",
     }
+    endpoint = url.split("/models/", 1)[-1] if "/models/" in url else url
 
     for attempt in range(MAX_GEMINI_RETRIES + 1):
-        resp = session.post(url, headers=headers, json=payload, timeout=timeout)
+        try:
+            resp = session.post(url, headers=headers, json=payload, timeout=timeout)
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as exc:
+            if attempt >= MAX_GEMINI_RETRIES:
+                raise GeminiTransientUnavailableError(
+                    f"Gemini request to {endpoint} failed after {MAX_GEMINI_RETRIES} retries: {exc}"
+                ) from exc
+            if isinstance(exc, requests.exceptions.ConnectionError):
+                close_fn = getattr(session, "close", None)
+                if callable(close_fn):
+                    close_fn()
+            backoff = _gemini_retry_backoff(attempt, rng)
+            logger.warning(
+                "Gemini POST %s failed with %s (attempt %d/%d); retrying in %.2fs.",
+                endpoint,
+                exc,
+                attempt + 1,
+                MAX_GEMINI_RETRIES,
+                backoff,
+            )
+            sleep_fn(backoff)
+            continue
+
         if 200 <= resp.status_code < 300:
             return resp.json()
 
         body_text = resp.text or ""
+        body_snippet = _truncate_error_body(body_text, max_chars=200)
         if _is_daily_quota_error(resp.status_code, body_text):
             raise GeminiDailyQuotaExhausted(
-                f"Gemini daily quota exhausted (HTTP {resp.status_code}): {body_text[:200]}"
+                f"Gemini daily quota exhausted (HTTP {resp.status_code}): {body_snippet}"
             )
 
         if resp.status_code in _TRANSIENT_GEMINI_STATUSES:
@@ -797,11 +1065,36 @@ def _post_gemini_with_retry(
                     raise GeminiDailyQuotaExhausted(
                         f"Gemini HTTP 429 persisted after {MAX_GEMINI_RETRIES} retries."
                     )
-                resp.raise_for_status()
-            backoff = (2**attempt) + rng.uniform(0.0, 1.0)
+                logger.error(
+                    "Gemini POST %s failed with HTTP %s after %d retries: %s",
+                    endpoint,
+                    resp.status_code,
+                    MAX_GEMINI_RETRIES,
+                    body_snippet or "<empty body>",
+                )
+                raise GeminiTransientUnavailableError(
+                    f"Gemini HTTP {resp.status_code} persisted for {endpoint} after "
+                    f"{MAX_GEMINI_RETRIES} retries: {body_snippet or '<empty body>'}"
+                )
+            retry_after = resp.headers.get("Retry-After") if getattr(resp, "headers", None) else None
+            backoff = _gemini_retry_backoff(attempt, rng, retry_after_header=retry_after)
+            logger.warning(
+                "Gemini POST %s returned HTTP %s (attempt %d/%d); retrying in %.2fs.",
+                endpoint,
+                resp.status_code,
+                attempt + 1,
+                MAX_GEMINI_RETRIES,
+                backoff,
+            )
             sleep_fn(backoff)
             continue
 
+        logger.error(
+            "Gemini POST %s failed with non-retryable HTTP %s: %s",
+            endpoint,
+            resp.status_code,
+            body_snippet or "<empty body>",
+        )
         resp.raise_for_status()
 
     raise RuntimeError("Unreachable Gemini retry state.")
@@ -936,6 +1229,7 @@ def send_discord_summary(
     webhook_url: str | None,
     summary: PipelineRunSummary,
     quota_exhausted: bool = False,
+    gemini_unavailable: bool = False,
 ) -> None:
     """Post a compact run summary embed to Discord (non-fatal if unset or failing)."""
     if not webhook_url or not webhook_url.strip():
@@ -948,44 +1242,79 @@ def send_discord_summary(
     except ValueError:
         duration_sec = 0
 
-    description = "Completed daily YouTube creator ingestion run."
-    if quota_exhausted:
-        description = (
-            "Stopped early on Gemini daily quota exhaustion; "
-            "remaining transcribed rows preserved for next run."
-        )
+    if summary.run_mode == "reanalyze":
+        description = "Completed zero-credit cached-transcript re-analysis run."
+        if quota_exhausted:
+            description = (
+                "Re-analysis stopped early on Gemini daily quota exhaustion; "
+                "completed updates preserved."
+            )
+        elif gemini_unavailable:
+            description = (
+                "Re-analysis stopped early due to sustained Gemini unavailability (5xx/network); "
+                "completed updates preserved."
+            )
+        fields = [
+            {"name": "Re-analyzed", "value": str(summary.reanalyzed_count), "inline": True},
+            {
+                "name": "Skipped (No Transcript)",
+                "value": str(summary.skipped_no_transcript),
+                "inline": True,
+            },
+            {
+                "name": "Skipped Irrelevant",
+                "value": str(summary.skipped_irrelevant),
+                "inline": True,
+            },
+            {"name": "Duration", "value": f"{duration_sec}s", "inline": True},
+        ]
+        title = "SBL News — Re-analysis Telemetry"
+    else:
+        description = "Completed daily YouTube creator ingestion run."
+        if quota_exhausted:
+            description = (
+                "Stopped early on Gemini daily quota exhaustion; "
+                "remaining transcribed rows preserved for next run."
+            )
+        elif gemini_unavailable:
+            description = (
+                "Stopped early due to sustained Gemini service unavailability (5xx/network); "
+                "remaining transcribed rows preserved for next run."
+            )
+        fields = [
+            {"name": "Tier 1 (supreme_coder)", "value": str(summary.supreme_coder_ok), "inline": True},
+            {
+                "name": "Tier 2 (supadata / capped)",
+                "value": f"{summary.supadata_ok} / {summary.supadata_capped}",
+                "inline": True,
+            },
+            {
+                "name": "No Transcript / Failed",
+                "value": f"{summary.no_transcript} / {summary.transcript_failed}",
+                "inline": True,
+            },
+            {"name": "Retried Failed", "value": str(summary.retried_count), "inline": True},
+            {
+                "name": "Pending Review / Skipped Irrelevant",
+                "value": f"{summary.pending} / {summary.skipped_irrelevant}",
+                "inline": True,
+            },
+            {
+                "name": "Remaining Discovered Backlog",
+                "value": str(summary.remaining_discovered),
+                "inline": True,
+            },
+            {"name": "Duration", "value": f"{duration_sec}s", "inline": True},
+        ]
+        title = "SBL News — YouTube Ingestion Telemetry"
 
     payload = {
         "embeds": [
             {
-                "title": "SBL News — YouTube Ingestion Telemetry",
+                "title": title,
                 "description": description,
-                "color": 15105570 if quota_exhausted else 3066993,
-                "fields": [
-                    {"name": "Tier 1 (supreme_coder)", "value": str(summary.supreme_coder_ok), "inline": True},
-                    {
-                        "name": "Tier 2 (supadata / capped)",
-                        "value": f"{summary.supadata_ok} / {summary.supadata_capped}",
-                        "inline": True,
-                    },
-                    {
-                        "name": "No Transcript / Failed",
-                        "value": f"{summary.no_transcript} / {summary.transcript_failed}",
-                        "inline": True,
-                    },
-                    {"name": "Retried Failed", "value": str(summary.retried_count), "inline": True},
-                    {
-                        "name": "Pending Review / Skipped Irrelevant",
-                        "value": f"{summary.pending} / {summary.skipped_irrelevant}",
-                        "inline": True,
-                    },
-                    {
-                        "name": "Remaining Discovered Backlog",
-                        "value": str(summary.remaining_discovered),
-                        "inline": True,
-                    },
-                    {"name": "Duration", "value": f"{duration_sec}s", "inline": True},
-                ],
+                "color": 15105570 if (quota_exhausted or gemini_unavailable) else 3066993,
+                "fields": fields,
             }
         ]
     }
@@ -1069,6 +1398,7 @@ def run_ingestion(
     pending = 0
     skipped_irrelevant = 0
     quota_exhausted = False
+    gemini_unavailable = False
 
     creators = pg.fetch_creators(creator_slug=creator_slug)
     if creator_slug and not creators:
@@ -1129,44 +1459,61 @@ def run_ingestion(
 
             for video in candidate_videos:
                 ext_id = video.external_video_id
-                if ext_id in waterfall.no_transcript:
-                    pg.update_creator_video(
+                try:
+                    if ext_id in waterfall.no_transcript:
+                        pg.update_creator_video(
+                            video.id,
+                            {
+                                "status": "no_transcript",
+                                "last_error": _sanitize_db_text(waterfall.no_transcript[ext_id]),
+                                "last_transcript_attempt_at": attempt_at,
+                            },
+                        )
+                        no_transcript += 1
+                    elif ext_id in waterfall.transcript_failed:
+                        next_retry_count = (
+                            video.transcript_retry_count + 1
+                            if video.id in retry_video_ids
+                            else 0
+                        )
+                        pg.update_creator_video(
+                            video.id,
+                            {
+                                "status": "transcript_failed",
+                                "last_error": _sanitize_db_text(waterfall.transcript_failed[ext_id]),
+                                "last_transcript_attempt_at": attempt_at,
+                                "transcript_retry_count": next_retry_count,
+                            },
+                        )
+                        transcript_failed += 1
+                    elif ext_id in waterfall.transcripts:
+                        transcript = waterfall.transcripts[ext_id]
+                        pg.upsert_video_transcript(video.id, transcript)
+                        pg.update_creator_video(
+                            video.id,
+                            {
+                                "status": "transcribed",
+                                "last_error": None,
+                                "last_transcript_attempt_at": attempt_at,
+                            },
+                        )
+                        extraction_queue.append((video, _segments_to_text(transcript.segments)))
+                except requests.exceptions.HTTPError as exc:
+                    if _is_postgrest_schema_error(exc):
+                        logger.error(
+                            "Fatal PostgREST schema error while persisting video %s (%s): %s",
+                            video.id,
+                            ext_id,
+                            exc,
+                        )
+                        raise
+                    logger.error(
+                        "Row-level PostgREST error while persisting video %s (%s); skipping row: %s",
                         video.id,
-                        {
-                            "status": "no_transcript",
-                            "last_error": waterfall.no_transcript[ext_id][:500],
-                            "last_transcript_attempt_at": attempt_at,
-                        },
+                        ext_id,
+                        exc,
                     )
-                    no_transcript += 1
-                elif ext_id in waterfall.transcript_failed:
-                    next_retry_count = (
-                        video.transcript_retry_count + 1
-                        if video.id in retry_video_ids
-                        else 0
-                    )
-                    pg.update_creator_video(
-                        video.id,
-                        {
-                            "status": "transcript_failed",
-                            "last_error": waterfall.transcript_failed[ext_id][:500],
-                            "last_transcript_attempt_at": attempt_at,
-                            "transcript_retry_count": next_retry_count,
-                        },
-                    )
-                    transcript_failed += 1
-                elif ext_id in waterfall.transcripts:
-                    transcript = waterfall.transcripts[ext_id]
-                    pg.upsert_video_transcript(video.id, transcript)
-                    pg.update_creator_video(
-                        video.id,
-                        {
-                            "status": "transcribed",
-                            "last_error": None,
-                            "last_transcript_attempt_at": attempt_at,
-                        },
-                    )
-                    extraction_queue.append((video, _segments_to_text(transcript.segments)))
+                    continue
 
     # Step 3: Paced Gemini extraction & /admin/review bridge sync.
     gemini_calls_made = 0
@@ -1193,16 +1540,33 @@ def run_ingestion(
 
             if not extraction.is_actionable_training_advice:
                 summary_json = _build_non_verbatim_summary_json(extraction, [], "")
-                pg.update_creator_video(
-                    video.id,
-                    {
-                        "status": "skipped_irrelevant",
-                        "is_actionable_training_advice": False,
-                        "references_visual_context": extraction.references_visual_context,
-                        "summary_json": summary_json,
-                        "last_error": None,
-                    },
-                )
+                try:
+                    pg.update_creator_video(
+                        video.id,
+                        {
+                            "status": "skipped_irrelevant",
+                            "is_actionable_training_advice": False,
+                            "references_visual_context": extraction.references_visual_context,
+                            "summary_json": summary_json,
+                            "last_error": None,
+                        },
+                    )
+                except requests.exceptions.HTTPError as exc:
+                    if _is_postgrest_schema_error(exc):
+                        logger.error(
+                            "Fatal PostgREST schema error during extraction for video %s (%s): %s",
+                            video.id,
+                            video.external_video_id,
+                            exc,
+                        )
+                        raise
+                    logger.error(
+                        "Row-level PostgREST error during extraction for video %s (%s); skipping row: %s",
+                        video.id,
+                        video.external_video_id,
+                        exc,
+                    )
+                    continue
                 skipped_irrelevant += 1
                 continue
 
@@ -1233,97 +1597,122 @@ def run_ingestion(
             )
             gemini_calls_made += 1
 
-            pg.update_creator_video(
-                video.id,
-                {
-                    "status": "pending",
-                    "is_actionable_training_advice": True,
-                    "references_visual_context": extraction.references_visual_context,
-                    "summary_json": summary_json,
-                    "last_error": None,
-                },
-            )
-
-            # Persist proposed guideline diffs in `public.guideline_diffs`.
-            diffs_payload: list[dict[str, Any]] = []
-            for diff in extraction.proposed_guideline_diffs:
-                guideline = guidelines_by_slug.get(diff.guideline_slug)
-                if guideline is None:
-                    continue
-                diffs_payload.append(
+            try:
+                pg.update_creator_video(
+                    video.id,
                     {
-                        "creator_video_id": video.id,
-                        "guideline_id": guideline.id,
-                        "guideline_slug": diff.guideline_slug,
-                        "drift_type": diff.drift_type,
-                        "drift_rationale": diff.drift_rationale,
-                        "supporting_claims": list(diff.supporting_claims),
-                        "proposed_consensus_summary": diff.proposed_consensus_summary,
-                        "proposed_practical_prescription": diff.proposed_practical_prescription,
-                        "proposed_evidence_grade": diff.proposed_evidence_grade,
                         "status": "pending",
-                    }
+                        "is_actionable_training_advice": True,
+                        "references_visual_context": extraction.references_visual_context,
+                        "summary_json": summary_json,
+                        "last_error": None,
+                    },
                 )
-            pg.upsert_guideline_diffs(diffs_payload)
 
-            # Mirror non-verbatim synthesis + 768-dim vector into `/admin/review` bridge.
-            published_dt = _parse_published_date(video.published_at)
-            channel_url = (
-                f"https://www.youtube.com/channel/{channel_id}"
-                if channel_id
-                else "https://www.youtube.com/"
-            )
-            study_payload: dict[str, Any] = {
-                "youtube_video_id": video.external_video_id,
-                "channel_id": channel_id,
-                "creator_name": creator_name,
-                "channel_url": channel_url,
-                "title": video.title,
-                "publication_year": published_dt.year,
-                "published_at": published_dt.date().isoformat(),
-                "primary_url": f"https://www.youtube.com/watch?v={video.external_video_id}",
-                "video_embed_url": f"https://www.youtube.com/embed/{video.external_video_id}",
-                "duration_seconds": video.duration_seconds,
-                "primary_hub": extraction.primary_hub,
-                "matched_guideline_slugs": list(extraction.matched_guideline_slugs),
-                "summary_takeaway": extraction.summary_takeaway,
-                "extracted_claims": [c.model_dump(mode="json") for c in extraction.extracted_claims],
-                "limitations": list(extraction.limitations),
-                "research_anchors": [a.model_dump(mode="json") for a in research_anchors],
-                "cites_meta_analysis": extraction.cites_meta_analysis,
-                "cites_human_rct": extraction.cites_human_rct,
-                "is_trained_population": extraction.is_trained_population,
-                "ingestion_source": "scheduled_rss",
-                "publication_status": "pending",
-                "claims_search_text": claims_search_text,
-                "embedding": embedding,
-            }
-            study_id = pg.upsert_study_for_review(study_payload)
+                # Persist proposed guideline diffs in `public.guideline_diffs`.
+                diffs_payload: list[dict[str, Any]] = []
+                for diff in extraction.proposed_guideline_diffs:
+                    guideline = guidelines_by_slug.get(diff.guideline_slug)
+                    if guideline is None:
+                        continue
+                    diffs_payload.append(
+                        {
+                            "creator_video_id": video.id,
+                            "guideline_id": guideline.id,
+                            "guideline_slug": diff.guideline_slug,
+                            "drift_type": diff.drift_type,
+                            "drift_rationale": diff.drift_rationale,
+                            "supporting_claims": list(diff.supporting_claims),
+                            "proposed_consensus_summary": diff.proposed_consensus_summary,
+                            "proposed_practical_prescription": diff.proposed_practical_prescription,
+                            "proposed_evidence_grade": diff.proposed_evidence_grade,
+                            "status": "pending",
+                        }
+                    )
+                pg.upsert_guideline_diffs(diffs_payload)
 
-            alerts_payload: list[dict[str, Any]] = []
-            for diff in extraction.proposed_guideline_diffs:
-                guideline = guidelines_by_slug.get(diff.guideline_slug)
-                if guideline is None:
-                    continue
-                alerts_payload.append(
-                    {
-                        "guideline_id": guideline.id,
-                        "trigger_study_id": study_id,
-                        "drift_type": diff.drift_type,
-                        "drift_rationale": diff.drift_rationale,
-                        "supporting_claims": list(diff.supporting_claims),
-                        "proposed_consensus_summary": diff.proposed_consensus_summary,
-                        "proposed_practical_prescription": diff.proposed_practical_prescription,
-                        "proposed_evidence_grade": diff.proposed_evidence_grade,
-                        "status": "pending",
-                    }
+                # Mirror non-verbatim synthesis + 768-dim vector into `/admin/review` bridge.
+                published_dt = _parse_published_date(video.published_at)
+                channel_url = (
+                    f"https://www.youtube.com/channel/{channel_id}"
+                    if channel_id
+                    else "https://www.youtube.com/"
                 )
-            pg.upsert_consensus_drift_alerts(alerts_payload)
+                study_payload: dict[str, Any] = {
+                    "youtube_video_id": video.external_video_id,
+                    "channel_id": channel_id,
+                    "creator_name": creator_name,
+                    "channel_url": channel_url,
+                    "title": video.title,
+                    "publication_year": published_dt.year,
+                    "published_at": published_dt.date().isoformat(),
+                    "primary_url": f"https://www.youtube.com/watch?v={video.external_video_id}",
+                    "video_embed_url": f"https://www.youtube.com/embed/{video.external_video_id}",
+                    "duration_seconds": video.duration_seconds,
+                    "primary_hub": extraction.primary_hub,
+                    "matched_guideline_slugs": list(extraction.matched_guideline_slugs),
+                    "summary_takeaway": extraction.summary_takeaway,
+                    "extracted_claims": [c.model_dump(mode="json") for c in extraction.extracted_claims],
+                    "limitations": list(extraction.limitations),
+                    "research_anchors": [a.model_dump(mode="json") for a in research_anchors],
+                    "cites_meta_analysis": extraction.cites_meta_analysis,
+                    "cites_human_rct": extraction.cites_human_rct,
+                    "is_trained_population": extraction.is_trained_population,
+                    "ingestion_source": "scheduled_rss",
+                    "publication_status": "pending",
+                    "claims_search_text": claims_search_text,
+                    "embedding": embedding,
+                }
+                study_id = pg.upsert_study_for_review(study_payload)
+
+                alerts_payload: list[dict[str, Any]] = []
+                for diff in extraction.proposed_guideline_diffs:
+                    guideline = guidelines_by_slug.get(diff.guideline_slug)
+                    if guideline is None:
+                        continue
+                    alerts_payload.append(
+                        {
+                            "guideline_id": guideline.id,
+                            "trigger_study_id": study_id,
+                            "drift_type": diff.drift_type,
+                            "drift_rationale": diff.drift_rationale,
+                            "supporting_claims": list(diff.supporting_claims),
+                            "proposed_consensus_summary": diff.proposed_consensus_summary,
+                            "proposed_practical_prescription": diff.proposed_practical_prescription,
+                            "proposed_evidence_grade": diff.proposed_evidence_grade,
+                            "status": "pending",
+                        }
+                    )
+                pg.upsert_consensus_drift_alerts(alerts_payload)
+            except requests.exceptions.HTTPError as exc:
+                if _is_postgrest_schema_error(exc):
+                    logger.error(
+                        "Fatal PostgREST schema error during extraction for video %s (%s): %s",
+                        video.id,
+                        video.external_video_id,
+                        exc,
+                    )
+                    raise
+                logger.error(
+                    "Row-level PostgREST error during extraction for video %s (%s); skipping row: %s",
+                    video.id,
+                    video.external_video_id,
+                    exc,
+                )
+                continue
             pending += 1
 
         except GeminiDailyQuotaExhausted as exc:
             logger.warning("Gemini daily quota exhausted; stopping cleanly: %s", exc)
             quota_exhausted = True
+            break
+        except GeminiTransientUnavailableError as exc:
+            logger.warning(
+                "Gemini temporarily unavailable after retries; stopping cleanly "
+                "and preserving remaining transcribed rows: %s",
+                exc,
+            )
+            gemini_unavailable = True
             break
 
     # Step 4: Telemetry & Discord summary (always executed, including 0-video runs).
@@ -1349,6 +1738,309 @@ def run_ingestion(
         discord_webhook_url,
         summary,
         quota_exhausted=quota_exhausted,
+        gemini_unavailable=gemini_unavailable,
+    )
+    return summary
+
+
+def _collect_creator_tokens(
+    creator: CreatorRow | None,
+    fallback_name: str,
+) -> list[str]:
+    """Derive case-insensitive search-invalidation tokens for an affected creator."""
+    tokens: list[str] = []
+    if creator is not None:
+        if creator.display_name.strip():
+            tokens.append(creator.display_name.strip().lower())
+        slug_phrase = creator.creator_slug.replace("-", " ").strip().lower()
+        if slug_phrase:
+            tokens.append(slug_phrase)
+        handle = creator.handle.lstrip("@").strip().lower()
+        if handle:
+            tokens.append(handle)
+    elif fallback_name.strip():
+        tokens.append(fallback_name.strip().lower())
+    return tokens
+
+
+def run_reanalysis(
+    supabase_url: str,
+    service_role_key: str,
+    gemini_api_key: str,
+    max_videos: int = 25,
+    creator_slug: str | None = None,
+    status: Literal["published", "pending", "all"] = "published",
+    invalidate_cache: bool = False,
+    discord_webhook_url: str | None = None,
+    session: requests.Session | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    rng: random.Random | None = None,
+) -> PipelineRunSummary:
+    """Re-extract existing ``public.studies`` from cached ``video_transcripts`` with 0 caption credits."""
+    if status not in ("published", "pending", "all"):
+        raise ValueError(
+            f"Invalid reanalysis status {status!r}; expected one of published, pending, all."
+        )
+
+    started_at = datetime.now(timezone.utc).isoformat()
+    active_session = session or requests.Session()
+    active_rng = rng or random.Random()
+    pg = PostgrestClient(
+        supabase_url,
+        service_role_key,
+        session=active_session,
+        sleep_fn=sleep_fn,
+        rng=active_rng,
+    )
+
+    reanalyzed_count = 0
+    skipped_no_transcript = 0
+    skipped_irrelevant = 0
+    quota_exhausted = False
+    gemini_unavailable = False
+    updated_study_ids: list[str] = []
+    affected_creator_tokens: set[str] = set()
+
+    creators = pg.fetch_creators(creator_slug=creator_slug)
+    if creator_slug and not creators:
+        raise ValueError(f"Creator slug {creator_slug!r} not found in public.creators.")
+    creators_by_id = {c.id: c for c in creators}
+    creators_by_channel_id = {c.youtube_channel_id: c for c in creators}
+    target_channel_id = creators[0].youtube_channel_id if creator_slug else None
+
+    guidelines = pg.fetch_guidelines()
+    guidelines_by_slug = {g.slug: g for g in guidelines}
+
+    studies = pg.fetch_studies_for_reanalysis(
+        limit=max_videos,
+        status=status,
+        channel_id=target_channel_id,
+    )
+    ext_ids = [s.youtube_video_id for s in studies if s.youtube_video_id]
+    videos_by_ext_id = pg.fetch_creator_videos_by_external_ids(ext_ids)
+    cached_map = pg.fetch_cached_transcripts(
+        [v.id for v in videos_by_ext_id.values()],
+        skip_invalid=True,
+    )
+
+    gemini_calls_made = 0
+    for study in studies:
+        video = videos_by_ext_id.get(study.youtube_video_id)
+        if video is None:
+            logger.warning(
+                "Skipping re-analysis for study %s (%s): missing creator_videos row.",
+                study.id,
+                study.youtube_video_id,
+            )
+            skipped_no_transcript += 1
+            continue
+
+        cached = cached_map.get(video.id)
+        if cached is None or not cached.segments:
+            logger.warning(
+                "Skipping re-analysis for study %s (%s): missing cached video_transcripts.",
+                study.id,
+                study.youtube_video_id,
+            )
+            skipped_no_transcript += 1
+            continue
+
+        transcript_text = _segments_to_text(cached.segments)
+        if not transcript_text.strip():
+            logger.warning(
+                "Skipping re-analysis for study %s (%s): cached transcript text is empty.",
+                study.id,
+                study.youtube_video_id,
+            )
+            skipped_no_transcript += 1
+            continue
+
+        creator = creators_by_id.get(video.creator_id) or (
+            creators_by_channel_id.get(study.channel_id) if study.channel_id else None
+        )
+        creator_name = creator.display_name if creator else study.creator_name
+
+        if gemini_calls_made > 0:
+            sleep_fn(active_rng.uniform(PACE_MIN_SECONDS, PACE_MAX_SECONDS))
+
+        try:
+            extraction = extract_video_with_gemini(
+                session=active_session,
+                api_key=gemini_api_key,
+                video=video,
+                creator_name=creator_name,
+                transcript_text=transcript_text,
+                guidelines=guidelines,
+                sleep_fn=sleep_fn,
+                rng=active_rng,
+            )
+            gemini_calls_made += 1
+
+            if not extraction.is_actionable_training_advice:
+                logger.info(
+                    "Re-analysis returned non-actionable for study %s (%s); leaving existing row untouched.",
+                    study.id,
+                    study.youtube_video_id,
+                )
+                skipped_irrelevant += 1
+                continue
+
+            research_anchors = normalize_research_anchors(
+                extraction.referenced_dois_or_pmids,
+                video.description,
+            )
+            claims_search_text = build_claims_search_text(extraction.extracted_claims)
+            embedding_text = build_non_verbatim_embedding_text(
+                video=video,
+                creator_name=creator_name,
+                summary_takeaway=extraction.summary_takeaway or "",
+                claims_search_text=claims_search_text,
+            )
+            sleep_fn(active_rng.uniform(PACE_MIN_SECONDS, PACE_MAX_SECONDS))
+            embedding = generate_embedding_with_gemini(
+                session=active_session,
+                api_key=gemini_api_key,
+                embedding_text=embedding_text,
+                sleep_fn=sleep_fn,
+                rng=active_rng,
+            )
+            gemini_calls_made += 1
+
+            # Column-scoped PATCH: never touches publication_status, upvote_count,
+            # comment_count, ingestion_source, or youtube_video_id.
+            patch_fields: dict[str, Any] = {
+                "primary_hub": extraction.primary_hub,
+                "matched_guideline_slugs": list(extraction.matched_guideline_slugs),
+                "summary_takeaway": extraction.summary_takeaway,
+                "extracted_claims": [
+                    c.model_dump(mode="json") for c in extraction.extracted_claims
+                ],
+                "limitations": list(extraction.limitations),
+                "research_anchors": [a.model_dump(mode="json") for a in research_anchors],
+                "cites_meta_analysis": extraction.cites_meta_analysis,
+                "cites_human_rct": extraction.cites_human_rct,
+                "is_trained_population": extraction.is_trained_population,
+                "claims_search_text": claims_search_text,
+                "embedding": embedding,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            pg.patch_study_extraction(study.id, patch_fields)
+
+            diffs_payload: list[dict[str, Any]] = []
+            alerts_payload: list[dict[str, Any]] = []
+            for diff in extraction.proposed_guideline_diffs:
+                guideline = guidelines_by_slug.get(diff.guideline_slug)
+                if guideline is None:
+                    continue
+                diffs_payload.append(
+                    {
+                        "creator_video_id": video.id,
+                        "guideline_id": guideline.id,
+                        "guideline_slug": diff.guideline_slug,
+                        "drift_type": diff.drift_type,
+                        "drift_rationale": diff.drift_rationale,
+                        "supporting_claims": list(diff.supporting_claims),
+                        "proposed_consensus_summary": diff.proposed_consensus_summary,
+                        "proposed_practical_prescription": diff.proposed_practical_prescription,
+                        "proposed_evidence_grade": diff.proposed_evidence_grade,
+                        "status": "pending",
+                    }
+                )
+                alerts_payload.append(
+                    {
+                        "guideline_id": guideline.id,
+                        "trigger_study_id": study.id,
+                        "drift_type": diff.drift_type,
+                        "drift_rationale": diff.drift_rationale,
+                        "supporting_claims": list(diff.supporting_claims),
+                        "proposed_consensus_summary": diff.proposed_consensus_summary,
+                        "proposed_practical_prescription": diff.proposed_practical_prescription,
+                        "proposed_evidence_grade": diff.proposed_evidence_grade,
+                        "status": "pending",
+                    }
+                )
+            pg.insert_guideline_diffs_ignore_duplicates(diffs_payload)
+            pg.insert_consensus_drift_alerts_ignore_duplicates(alerts_payload)
+
+            reanalyzed_count += 1
+            updated_study_ids.append(study.id)
+            affected_creator_tokens.update(_collect_creator_tokens(creator, creator_name))
+
+        except GeminiDailyQuotaExhausted as exc:
+            logger.warning("Gemini daily quota exhausted during re-analysis; stopping cleanly: %s", exc)
+            quota_exhausted = True
+            break
+        except GeminiTransientUnavailableError as exc:
+            logger.warning(
+                "Gemini temporarily unavailable during re-analysis; stopping cleanly: %s",
+                exc,
+            )
+            gemini_unavailable = True
+            break
+        except requests.exceptions.HTTPError as exc:
+            if _is_postgrest_schema_error(exc):
+                logger.error(
+                    "Fatal PostgREST schema error during re-analysis for study %s (%s): %s",
+                    study.id,
+                    study.youtube_video_id,
+                    exc,
+                )
+                raise
+            logger.error(
+                "Row-level PostgREST error during re-analysis for study %s (%s); leaving row untouched: %s",
+                study.id,
+                study.youtube_video_id,
+                exc,
+            )
+            continue
+        except Exception as exc:
+            logger.error(
+                "Row-level error during re-analysis for study %s (%s); leaving row untouched: %s",
+                study.id,
+                study.youtube_video_id,
+                exc,
+            )
+            continue
+
+    if invalidate_cache and reanalyzed_count >= 1:
+        deleted_rows = pg.invalidate_ai_search_cache(
+            channel_id=target_channel_id,
+            study_ids=updated_study_ids,
+            creator_tokens=sorted(affected_creator_tokens) or None,
+            clear_all=False,
+        )
+        logger.info(
+            "Invalidated %d AI search cache entries after re-analyzing %d studies.",
+            deleted_rows,
+            reanalyzed_count,
+        )
+
+    remaining_discovered = pg.count_remaining_discovered()
+    finished_at = datetime.now(timezone.utc).isoformat()
+    summary = PipelineRunSummary(
+        seemuapps_ok=0,
+        supreme_coder_ok=0,
+        supadata_ok=0,
+        supadata_capped=0,
+        no_transcript=0,
+        transcript_failed=0,
+        retried_count=0,
+        pending=0,
+        skipped_irrelevant=skipped_irrelevant,
+        remaining_discovered=remaining_discovered,
+        run_mode="reanalyze",
+        reanalyzed_count=reanalyzed_count,
+        skipped_no_transcript=skipped_no_transcript,
+        started_at=started_at,
+        finished_at=finished_at,
+    )
+    pg.insert_pipeline_run(summary)
+    send_discord_summary(
+        active_session,
+        discord_webhook_url,
+        summary,
+        quota_exhausted=quota_exhausted,
+        gemini_unavailable=gemini_unavailable,
     )
     return summary
 
@@ -1368,6 +2060,24 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         help="Optional creator_slug filter restricting queued videos.",
+    )
+    parser.add_argument(
+        "--reanalyze",
+        action="store_true",
+        default=False,
+        help="Re-analyze existing studies from cached video_transcripts with 0 caption credits.",
+    )
+    parser.add_argument(
+        "--status",
+        choices=("published", "pending", "all"),
+        default="published",
+        help="Target publication_status when running with --reanalyze (default: published).",
+    )
+    parser.add_argument(
+        "--invalidate-cache",
+        action="store_true",
+        default=False,
+        help="Invalidate matching ai_search_cache entries when --reanalyze updates >= 1 study.",
     )
     return parser
 
@@ -1401,16 +2111,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     try:
-        summary = run_ingestion(
-            supabase_url=supabase_url,
-            service_role_key=service_role_key,
-            gemini_api_key=gemini_api_key,
-            apify_token=apify_token,
-            supadata_api_key=supadata_api_key,
-            max_videos=args.max_videos,
-            creator_slug=args.creator.strip() if args.creator else None,
-            discord_webhook_url=discord_webhook_url,
-        )
+        if args.reanalyze:
+            summary = run_reanalysis(
+                supabase_url=supabase_url,
+                service_role_key=service_role_key,
+                gemini_api_key=gemini_api_key,
+                max_videos=args.max_videos,
+                creator_slug=args.creator.strip() if args.creator else None,
+                status=args.status,
+                invalidate_cache=args.invalidate_cache,
+                discord_webhook_url=discord_webhook_url,
+            )
+        else:
+            summary = run_ingestion(
+                supabase_url=supabase_url,
+                service_role_key=service_role_key,
+                gemini_api_key=gemini_api_key,
+                apify_token=apify_token,
+                supadata_api_key=supadata_api_key,
+                max_videos=args.max_videos,
+                creator_slug=args.creator.strip() if args.creator else None,
+                discord_webhook_url=discord_webhook_url,
+            )
         logger.info("Pipeline run complete: %s", summary.model_dump_json())
         return 0
     except Exception as exc:

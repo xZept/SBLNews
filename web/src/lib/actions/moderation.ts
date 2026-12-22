@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { AdminAuthError, assertAdmin } from "@/lib/supabase/admin-guard";
+import { createServiceRoleClient } from "@/lib/supabase/server";
 import { ingestManualCreatorVideoUrl } from "@/lib/ingestion/manual-youtube-ingest";
 import type {
   AdminCuratedChannel,
@@ -51,6 +52,14 @@ export type BulkModerationActionResult =
 export type CuratedChannelActionResult =
   | { ok: true; channel: AdminCuratedChannel; message: string }
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
+
+export type ClearAiCacheActionResult =
+  | { ok: true; deletedCount: number; message: string }
+  | {
+      ok: false;
+      error: "UNAUTHORIZED" | "FORBIDDEN" | "DB_ERROR";
+      message: string;
+    };
 
 export type ModerationActionResult =
   | { ok: true; message: string; slug?: string }
@@ -1019,5 +1028,51 @@ export async function updateCuratedChannelAction(
       updated_at: row.updated_at,
     },
     message: "Curated channel updated and synced.",
+  };
+}
+
+export async function clearAiSearchCacheAction(): Promise<ClearAiCacheActionResult> {
+  try {
+    await assertAdmin();
+  } catch (err) {
+    if (err instanceof AdminAuthError) {
+      return {
+        ok: false,
+        error: err.statusCode === 401 ? "UNAUTHORIZED" : "FORBIDDEN",
+        message: err.message,
+      };
+    }
+    return {
+      ok: false,
+      error: "FORBIDDEN",
+      message: "Administrator privileges required.",
+    };
+  }
+
+  const serviceClient = createServiceRoleClient();
+  const { data, error } = await serviceClient.rpc("invalidate_ai_search_cache", {
+    p_clear_all: true,
+  });
+
+  if (error) {
+    return {
+      ok: false,
+      error: "DB_ERROR",
+      message: error.message || "Failed to clear AI search cache.",
+    };
+  }
+
+  const deletedCount =
+    typeof data === "number" && Number.isFinite(data) ? data : 0;
+
+  revalidatePath("/admin/review");
+
+  return {
+    ok: true,
+    deletedCount,
+    message:
+      deletedCount === 1
+        ? "Cleared 1 cached AI search entry."
+        : `Cleared ${deletedCount} cached AI search entries.`,
   };
 }

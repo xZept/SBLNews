@@ -725,8 +725,8 @@ def test_429_503_backoff_and_clean_daily_quota_exit(monkeypatch: pytest.MonkeyPa
     assert len(pipeline_runs_posted) == 1
     assert len(discord_payloads) == 1
     assert "quota" in discord_payloads[0]["embeds"][0]["description"].lower()
-    # Sleep called for 503 backoff (~1.0-2.0s) and between-video pacing (6.0-8.0s).
-    assert any(1.0 <= d <= 2.0 for d in sleep_durations)
+    # Sleep called for 503 backoff (~2.0-4.0s) and between-video pacing (6.0-8.0s).
+    assert any(2.0 <= d <= 4.0 for d in sleep_durations)
     assert any(6.0 <= d <= 8.0 for d in sleep_durations)
 
     # Also verify CLI main() returns exit code 0 on daily quota exhaustion.
@@ -1361,3 +1361,476 @@ def test_postgrest_tolerates_session_without_close_method() -> None:
     )
     assert client.fetch_creators() == []
     assert attempts == 2
+
+
+def test_postgrest_logs_400_body_without_leaking_secrets(caplog: pytest.LogCaptureFixture) -> None:
+    """Verify HTTP 400 logs PostgREST body snippet and never logs API key or auth headers."""
+    secret_key = "super-secret-service-role-key-do-not-log"
+    error_body = (
+        '{"code":"PGRST204","details":null,"hint":null,'
+        '"message":"Could not find the \'last_transcript_attempt_at\' column of \'creator_videos\' in the schema cache"}'
+    )
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        return FakeResponse(400, text=error_body)
+
+    session = FakeSession(handler)
+    client = PostgrestClient(
+        "https://example.supabase.co",
+        secret_key,
+        session=session,  # type: ignore[arg-type]
+        sleep_fn=lambda _: None,
+        rng=random.Random(0),
+    )
+
+    with caplog.at_level("ERROR", logger="ingest_apify"):
+        with pytest.raises(requests.HTTPError) as exc_info:
+            client.update_creator_video(
+                "71621e8f-630b-4e48-9e70-e252caac9492",
+                {
+                    "status": "transcribed",
+                    "last_error": None,
+                    "last_transcript_attempt_at": "2026-12-20T15:40:55+00:00",
+                },
+            )
+
+    assert "PGRST204" in str(exc_info.value)
+    assert "last_transcript_attempt_at" in str(exc_info.value)
+    assert exc_info.value.response is not None
+    assert "PGRST204" in caplog.text
+    assert secret_key not in caplog.text
+    assert "Authorization" not in caplog.text
+    assert "apikey" not in caplog.text
+
+
+def test_step2_schema_error_pgrst204_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify PGRST204 schema drift on update_creator_video aborts immediately on the first row."""
+    from providers.apify_transcripts import WaterfallResult
+
+    videos = [
+        {
+            "id": "vid-1",
+            "creator_id": "c-1",
+            "external_video_id": "aaaaaaaaaaa",
+            "title": "Video 1",
+            "description": "",
+            "published_at": "2026-12-20T00:00:00Z",
+            "duration_seconds": 600,
+        },
+        {
+            "id": "vid-2",
+            "creator_id": "c-1",
+            "external_video_id": "bbbbbbbbbbb",
+            "title": "Video 2",
+            "description": "",
+            "published_at": "2026-12-19T00:00:00Z",
+            "duration_seconds": 600,
+        },
+    ]
+    patch_calls: list[str] = []
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        if req.method == "GET" and req.url.endswith("/creators"):
+            return FakeResponse(200, json_data=_sample_creators())
+        if req.method == "GET" and req.url.endswith("/guidelines"):
+            return FakeResponse(200, json_data=[])
+        if req.method == "GET" and req.url.endswith("/creator_videos"):
+            if req.params.get("status") == "eq.discovered":
+                return FakeResponse(200, json_data=videos)
+            return FakeResponse(200, json_data=[])
+        if req.method == "POST" and req.url.endswith("/video_transcripts"):
+            return FakeResponse(201, text="")
+        if req.method == "PATCH" and req.url.endswith("/creator_videos"):
+            patch_calls.append(str(req.params.get("id", "")))
+            return FakeResponse(
+                400,
+                text='{"code":"PGRST204","message":"Could not find column last_transcript_attempt_at"}',
+            )
+        raise AssertionError(f"Unexpected request: {req.method} {req.url} {req.params}")
+
+    fake_waterfall = WaterfallResult(
+        transcripts={
+            "aaaaaaaaaaa": NormalizedTranscript(
+                external_video_id="aaaaaaaaaaa",
+                provider="supreme_coder",
+                is_auto_generated=False,
+                segments=[NormalizedTranscriptSegment(text="train hard", start=0.0, duration=5.0)],
+            ),
+            "bbbbbbbbbbb": NormalizedTranscript(
+                external_video_id="bbbbbbbbbbb",
+                provider="supreme_coder",
+                is_auto_generated=False,
+                segments=[NormalizedTranscriptSegment(text="rest well", start=0.0, duration=5.0)],
+            ),
+        },
+        supreme_coder_ok=2,
+    )
+    monkeypatch.setattr(ingest_apify, "fetch_transcripts_waterfall", lambda *a, **kw: fake_waterfall)
+
+    with pytest.raises(requests.HTTPError, match="PGRST204"):
+        run_ingestion(
+            supabase_url="https://example.supabase.co",
+            service_role_key="service-key",
+            gemini_api_key="gemini-key",
+            apify_token="apify-key",
+            max_videos=10,
+            session=FakeSession(handler),  # type: ignore[arg-type]
+            sleep_fn=lambda _: None,
+            rng=random.Random(0),
+        )
+
+    assert patch_calls == ["eq.vid-1"]
+
+
+def test_step2_isolates_row_specific_400_and_strips_nul_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify non-schema 400 skips only the bad row and NUL bytes are stripped from last_error."""
+    from providers.apify_transcripts import WaterfallResult
+
+    videos = [
+        {
+            "id": "vid-bad",
+            "creator_id": "c-1",
+            "external_video_id": "aaaaaaaaaaa",
+            "title": "Bad Video",
+            "description": "",
+            "published_at": "2026-12-20T00:00:00Z",
+            "duration_seconds": 600,
+        },
+        {
+            "id": "vid-nul-no-tx",
+            "creator_id": "c-1",
+            "external_video_id": "bbbbbbbbbbb",
+            "title": "No Transcript Video",
+            "description": "",
+            "published_at": "2026-12-19T00:00:00Z",
+            "duration_seconds": 600,
+        },
+        {
+            "id": "vid-nul-fail",
+            "creator_id": "c-1",
+            "external_video_id": "ccccccccccc",
+            "title": "Failed Video",
+            "description": "",
+            "published_at": "2026-12-18T00:00:00Z",
+            "duration_seconds": 600,
+        },
+    ]
+    patches: dict[str, dict[str, Any]] = {}
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        if req.method == "GET" and req.url.endswith("/creators"):
+            return FakeResponse(200, json_data=_sample_creators())
+        if req.method == "GET" and req.url.endswith("/guidelines"):
+            return FakeResponse(200, json_data=[])
+        if req.method == "GET" and req.url.endswith("/creator_videos"):
+            if req.params.get("status") == "eq.discovered":
+                return FakeResponse(200, json_data=videos)
+            return FakeResponse(200, json_data=[])
+        if req.method == "POST" and req.url.endswith("/video_transcripts"):
+            return FakeResponse(201, text="")
+        if req.method == "PATCH" and req.url.endswith("/creator_videos"):
+            vid_filter = str(req.params.get("id", ""))
+            patches[vid_filter] = dict(req.json_body)
+            if vid_filter == "eq.vid-bad":
+                return FakeResponse(400, text='{"code":"23514","message":"row constraint failed"}')
+            return FakeResponse(204, text="")
+        if req.method == "HEAD" and req.url.endswith("/creator_videos"):
+            return FakeResponse(200, text="", headers={"Content-Range": "*/0"})
+        if req.method == "POST" and req.url.endswith("/pipeline_runs"):
+            return FakeResponse(201, json_data=[{"id": "run-1"}])
+        raise AssertionError(f"Unexpected request: {req.method} {req.url} {req.params}")
+
+    fake_waterfall = WaterfallResult(
+        transcripts={
+            "aaaaaaaaaaa": NormalizedTranscript(
+                external_video_id="aaaaaaaaaaa",
+                provider="supreme_coder",
+                is_auto_generated=False,
+                segments=[NormalizedTranscriptSegment(text="train hard", start=0.0, duration=5.0)],
+            ),
+        },
+        no_transcript={"bbbbbbbbbbb": "captions\x00disabled"},
+        transcript_failed={"ccccccccccc": "upstream\x00error"},
+        supreme_coder_ok=1,
+    )
+    monkeypatch.setattr(ingest_apify, "fetch_transcripts_waterfall", lambda *a, **kw: fake_waterfall)
+
+    summary = run_ingestion(
+        supabase_url="https://example.supabase.co",
+        service_role_key="service-key",
+        gemini_api_key="gemini-key",
+        apify_token="apify-key",
+        max_videos=10,
+        session=FakeSession(handler),  # type: ignore[arg-type]
+        sleep_fn=lambda _: None,
+        rng=random.Random(0),
+    )
+
+    assert "eq.vid-bad" in patches
+    assert patches["eq.vid-nul-no-tx"]["last_error"] == "captionsdisabled"
+    assert "\x00" not in patches["eq.vid-nul-no-tx"]["last_error"]
+    assert patches["eq.vid-nul-fail"]["last_error"] == "upstreamerror"
+    assert "\x00" not in patches["eq.vid-nul-fail"]["last_error"]
+    assert summary.no_transcript == 1
+    assert summary.transcript_failed == 1
+
+
+@pytest.mark.parametrize("status_code", [408, 500, 502, 503, 504])
+def test_gemini_retry_handles_transient_statuses_and_raises_unavailable(
+    status_code: int,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify _post_gemini_with_retry retries 408/5xx with capped backoff, logs safely, and raises GeminiTransientUnavailableError."""
+    secret_key = "super-secret-gemini-api-key-do-not-log"
+    sleeps: list[float] = []
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        return FakeResponse(status_code, text='{"error":{"message":"temporarily overloaded"}}')
+
+    session = FakeSession(handler)
+    with caplog.at_level("WARNING", logger="ingest_apify"):
+        with pytest.raises(ingest_apify.GeminiTransientUnavailableError):
+            ingest_apify._post_gemini_with_retry(
+                session=session,  # type: ignore[arg-type]
+                url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+                api_key=secret_key,
+                payload={"contents": []},
+                sleep_fn=sleeps.append,
+                rng=random.Random(0),
+            )
+
+    assert len(session.calls) == ingest_apify.MAX_GEMINI_RETRIES + 1
+    assert len(sleeps) == ingest_apify.MAX_GEMINI_RETRIES
+    assert all(s <= ingest_apify.MAX_GEMINI_BACKOFF_SECONDS + 2.0 for s in sleeps)
+    assert str(status_code) in caplog.text
+    assert secret_key not in caplog.text
+    assert "x-goog-api-key" not in caplog.text
+
+
+def test_gemini_retry_handles_network_errors_and_retry_after(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Verify ConnectionError/Timeout retry with pool reset and numeric Retry-After header is honored."""
+    secret_key = "gemini-network-secret"
+    attempts = 0
+    sleeps: list[float] = []
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise requests.exceptions.ConnectionError("connection dropped")
+        if attempts == 2:
+            raise requests.exceptions.ReadTimeout("timed out")
+        if attempts == 3:
+            return FakeResponse(503, text="overloaded", headers={"Retry-After": "12"})
+        return FakeResponse(200, json_data={"ok": True})
+
+    session = _ClosingFakeSession(handler)
+    with caplog.at_level("WARNING", logger="ingest_apify"):
+        result = ingest_apify._post_gemini_with_retry(
+            session=session,  # type: ignore[arg-type]
+            url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+            api_key=secret_key,
+            payload={"contents": []},
+            sleep_fn=sleeps.append,
+            rng=random.Random(0),
+        )
+
+    assert result == {"ok": True}
+    assert attempts == 4
+    assert session.close_calls == 1
+    assert len(sleeps) == 3
+    assert 2.0 <= sleeps[0] <= 4.0
+    assert 4.0 <= sleeps[1] <= 6.0
+    assert 12.0 <= sleeps[2] <= 14.0
+    assert secret_key not in caplog.text
+
+
+@pytest.mark.parametrize("fail_stage", ["extract", "embed"])
+def test_run_ingestion_circuit_breaks_cleanly_on_gemini_503(
+    fail_stage: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify sustained Gemini 503 circuit-breaks Step 3, records telemetry + Discord alert, and exits 0."""
+    transcribed_rows = [
+        {
+            "id": "vid-1",
+            "creator_id": "11111111-1111-1111-1111-111111111111",
+            "external_video_id": "vid00000001",
+            "title": "First Video",
+            "description": "",
+            "published_at": "2026-12-18T12:00:00Z",
+            "duration_seconds": 400,
+        },
+        {
+            "id": "vid-2",
+            "creator_id": "11111111-1111-1111-1111-111111111111",
+            "external_video_id": "vid00000002",
+            "title": "Second Video",
+            "description": "",
+            "published_at": "2026-12-18T11:00:00Z",
+            "duration_seconds": 420,
+        },
+    ]
+
+    extract_calls = 0
+    pipeline_runs_posted: list[dict[str, Any]] = []
+    discord_payloads: list[dict[str, Any]] = []
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        nonlocal extract_calls
+        if req.url.endswith("/rest/v1/creators"):
+            return FakeResponse(200, _sample_creators())
+        if req.url.endswith("/rest/v1/guidelines"):
+            return FakeResponse(200, _sample_guidelines())
+        if req.url.endswith("/rest/v1/creator_videos") and req.method == "GET":
+            if req.params.get("status") == "eq.transcribed":
+                return FakeResponse(200, transcribed_rows)
+            return FakeResponse(200, [])
+        if req.url.endswith("/rest/v1/video_transcripts") and req.method == "GET":
+            return FakeResponse(
+                200,
+                [
+                    {
+                        "video_id": "vid-1",
+                        "provider": "supreme_coder",
+                        "is_auto_generated": False,
+                        "segments": [{"text": "Video one text", "start": 0.0, "duration": 2.0}],
+                    },
+                    {
+                        "video_id": "vid-2",
+                        "provider": "supreme_coder",
+                        "is_auto_generated": False,
+                        "segments": [{"text": "Video two text", "start": 0.0, "duration": 2.0}],
+                    },
+                ],
+            )
+        if "gemini-3.5-flash-lite:generateContent" in req.url:
+            extract_calls += 1
+            if fail_stage == "extract":
+                return FakeResponse(503, text="Service Unavailable")
+            return FakeResponse(
+                200,
+                {
+                    "candidates": [
+                        {"content": {"parts": [{"text": json.dumps(_actionable_gemini_payload())}]}}
+                    ]
+                },
+            )
+        if "gemini-embedding-001:embedContent" in req.url:
+            return FakeResponse(503, text="Service Unavailable")
+        if req.url.endswith("/rest/v1/creator_videos") and req.method == "HEAD":
+            return FakeResponse(200, headers={"Content-Range": "0-0/4"})
+        if req.url.endswith("/rest/v1/pipeline_runs") and req.method == "POST":
+            pipeline_runs_posted.append(req.json_body)
+            return FakeResponse(201, [{"id": "run-503-exit"}])
+        if "discord.test" in req.url:
+            discord_payloads.append(req.json_body)
+            return FakeResponse(204)
+        raise AssertionError(f"Unexpected request: {req.method} {req.url}")
+
+    session = FakeSession(handler)
+    summary = run_ingestion(
+        supabase_url="https://example.supabase.co",
+        service_role_key="service-role-secret",
+        gemini_api_key="gemini-test-key",
+        max_videos=10,
+        discord_webhook_url="https://discord.test/webhook",
+        session=session,  # type: ignore[arg-type]
+        sleep_fn=lambda _: None,
+        rng=random.Random(0),
+    )
+
+    assert summary.pending == 0
+    assert summary.remaining_discovered == 4
+    assert len(pipeline_runs_posted) == 1
+    assert len(discord_payloads) == 1
+    assert "unavailability" in discord_payloads[0]["embeds"][0]["description"].lower()
+    # Must circuit-break after vid-1 instead of grinding through vid-2.
+    assert extract_calls == ingest_apify.MAX_GEMINI_RETRIES + 1 if fail_stage == "extract" else extract_calls == 1
+
+    # Also verify CLI main() returns exit code 0.
+    extract_calls = 0
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-secret")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
+    monkeypatch.setattr(ingest_apify.requests, "Session", lambda: FakeSession(handler))
+    monkeypatch.setattr(ingest_apify.time, "sleep", lambda _: None)
+    assert main(["--max-videos", "10"]) == 0
+
+
+@pytest.mark.parametrize("status_code", [401, 403, 404])
+def test_gemini_fatal_4xx_fails_fast_and_is_not_swallowed_as_postgrest_error(
+    status_code: int,
+) -> None:
+    """Verify non-retryable Gemini 4xx errors propagate out of run_ingestion() on the first video."""
+    transcribed_rows = [
+        {
+            "id": "vid-1",
+            "creator_id": "11111111-1111-1111-1111-111111111111",
+            "external_video_id": "vid00000001",
+            "title": "First Video",
+            "description": "",
+            "published_at": "2026-12-18T12:00:00Z",
+            "duration_seconds": 400,
+        },
+        {
+            "id": "vid-2",
+            "creator_id": "11111111-1111-1111-1111-111111111111",
+            "external_video_id": "vid00000002",
+            "title": "Second Video",
+            "description": "",
+            "published_at": "2026-12-18T11:00:00Z",
+            "duration_seconds": 420,
+        },
+    ]
+    gemini_calls = 0
+
+    def handler(req: RecordedRequest) -> FakeResponse:
+        nonlocal gemini_calls
+        if req.url.endswith("/rest/v1/creators"):
+            return FakeResponse(200, _sample_creators())
+        if req.url.endswith("/rest/v1/guidelines"):
+            return FakeResponse(200, _sample_guidelines())
+        if req.url.endswith("/rest/v1/creator_videos") and req.method == "GET":
+            if req.params.get("status") == "eq.transcribed":
+                return FakeResponse(200, transcribed_rows)
+            return FakeResponse(200, [])
+        if req.url.endswith("/rest/v1/video_transcripts") and req.method == "GET":
+            return FakeResponse(
+                200,
+                [
+                    {
+                        "video_id": "vid-1",
+                        "provider": "supreme_coder",
+                        "is_auto_generated": False,
+                        "segments": [{"text": "Video one text", "start": 0.0, "duration": 2.0}],
+                    },
+                    {
+                        "video_id": "vid-2",
+                        "provider": "supreme_coder",
+                        "is_auto_generated": False,
+                        "segments": [{"text": "Video two text", "start": 0.0, "duration": 2.0}],
+                    },
+                ],
+            )
+        if "gemini-3.5-flash-lite:generateContent" in req.url:
+            gemini_calls += 1
+            return FakeResponse(status_code, text='{"error":{"message":"invalid key or model"}}')
+        raise AssertionError(f"Unexpected request: {req.method} {req.url}")
+
+    with pytest.raises(requests.HTTPError):
+        run_ingestion(
+            supabase_url="https://example.supabase.co",
+            service_role_key="service-role-secret",
+            gemini_api_key="bad-key",
+            max_videos=10,
+            session=FakeSession(handler),  # type: ignore[arg-type]
+            sleep_fn=lambda _: None,
+            rng=random.Random(0),
+        )
+
+    assert gemini_calls == 1

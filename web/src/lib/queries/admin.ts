@@ -421,3 +421,30 @@ export async function getAdminCuratedChannels(): Promise<AdminCuratedChannel[]> 
   merged.sort((a, b) => a.display_name.localeCompare(b.display_name));
   return merged;
 }
+
+export interface AiSearchCacheStats {
+  activeEntries: number;
+}
+
+/**
+ * Counts currently active (non-expired) entries in `public.ai_search_cache`.
+ * Enforces server-side admin RBAC and uses an exact head-only count with an
+ * explicit `cache_key` projection.
+ */
+export async function getAiSearchCacheStats(): Promise<AiSearchCacheStats> {
+  const { supabase } = await assertAdmin();
+
+  const { count, error } = await supabase
+    .from("ai_search_cache")
+    .select("cache_key", { head: true, count: "exact" })
+    .gt("expires_at", new Date().toISOString());
+
+  if (error) {
+    console.error("Error fetching AI search cache stats:", error.message);
+    return { activeEntries: 0 };
+  }
+
+  return {
+    activeEntries: typeof count === "number" ? count : 0,
+  };
+}

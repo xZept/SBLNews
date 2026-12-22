@@ -6,15 +6,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Discovery mode (incremental or backfill)"
+        description: "Run mode (incremental, backfill, or reanalyze)"
         required: false
         type: choice
         options:
           - incremental
           - backfill
+          - reanalyze
         default: "incremental"
       max_videos:
-        description: "Maximum number of discovered videos to process"
+        description: "Maximum number of videos to process"
         required: false
         type: string
         default: "100"
@@ -23,6 +24,20 @@ on:
         required: false
         type: string
         default: ""
+      reanalyze_status:
+        description: "Target publication_status when mode is reanalyze"
+        required: false
+        type: choice
+        options:
+          - published
+          - pending
+          - all
+        default: "published"
+      invalidate_cache:
+        description: "Invalidate matching AI search cache entries when mode is reanalyze"
+        required: false
+        type: boolean
+        default: true
 
 concurrency:
   group: youtube-ingestion-pipeline
@@ -55,6 +70,7 @@ jobs:
           pip install -e ./pipeline
 
       - name: Discover YouTube creator videos
+        if: ${{ github.event.inputs.mode != 'reanalyze' }}
         run: |
           MODE="${{ github.event.inputs.mode || 'incremental' }}"
           CREATOR="${{ github.event.inputs.creator }}"
@@ -71,9 +87,21 @@ jobs:
           MAX_TRANSCRIPT_RETRIES: ${{ vars.MAX_TRANSCRIPT_RETRIES || '3' }}
           TRANSCRIPT_RETRY_COOLDOWN_HOURS: ${{ vars.TRANSCRIPT_RETRY_COOLDOWN_HOURS || '24' }}
         run: |
+          MODE="${{ github.event.inputs.mode || 'incremental' }}"
           MAX_VIDEOS="${{ github.event.inputs.max_videos || '100' }}"
           CREATOR="${{ github.event.inputs.creator }}"
-          if [ -n "$CREATOR" ]; then
+          if [ "$MODE" = "reanalyze" ]; then
+            REANALYZE_STATUS="${{ github.event.inputs.reanalyze_status || 'published' }}"
+            INVALIDATE_FLAG=""
+            if [ "${{ github.event.inputs.invalidate_cache }}" = "true" ]; then
+              INVALIDATE_FLAG="--invalidate-cache"
+            fi
+            if [ -n "$CREATOR" ]; then
+              python pipeline/ingest_apify.py --reanalyze --max-videos "$MAX_VIDEOS" --creator "$CREATOR" --status "$REANALYZE_STATUS" $INVALIDATE_FLAG
+            else
+              python pipeline/ingest_apify.py --reanalyze --max-videos "$MAX_VIDEOS" --status "$REANALYZE_STATUS" $INVALIDATE_FLAG
+            fi
+          elif [ -n "$CREATOR" ]; then
             python pipeline/ingest_apify.py --max-videos "$MAX_VIDEOS" --creator "$CREATOR"
           else
             python pipeline/ingest_apify.py --max-videos "$MAX_VIDEOS"

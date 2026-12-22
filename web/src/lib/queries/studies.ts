@@ -20,6 +20,10 @@ import {
   GEMINI_EMBEDDING_MODEL,
   generateQueryEmbedding,
 } from "@/lib/queries/embeddings";
+import {
+  detectSingleCreatorFromQuery,
+  type CreatorDetectionRecord,
+} from "@/lib/ai-search/creator-detection";
 
 export { GEMINI_EMBEDDING_MODEL, generateQueryEmbedding };
 
@@ -42,6 +46,18 @@ const CURATED_CHANNEL_COLUMNS = `
   last_polled_at,
   last_poll_status,
   consecutive_failures
+` as const;
+
+const CREATOR_DETECTION_COLUMNS = `
+  youtube_channel_id,
+  display_name,
+  handle,
+  creator_slug
+` as const;
+
+const CURATED_CHANNEL_DETECTION_COLUMNS = `
+  channel_id,
+  display_name
 ` as const;
 
 const UuidSchema = z.string().uuid();
@@ -463,8 +479,83 @@ export interface HybridSearchResponse {
 }
 
 /**
+ * Fetches active creator metadata for deterministic single-creator search routing.
+ * Reads `public.creators` with explicit projection and falls back to / merges
+ * `public.curated_channels` where `is_active = true`.
+ */
+export async function fetchCreatorDetectionRecords(): Promise<
+  CreatorDetectionRecord[]
+> {
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  ) {
+    return [];
+  }
+
+  const supabase = createPublicClient();
+  const byChannel = new Map<string, CreatorDetectionRecord>();
+
+  const { data: creatorsData, error: creatorsError } = await supabase
+    .from("creators")
+    .select(CREATOR_DETECTION_COLUMNS)
+    .eq("is_active", true);
+
+  if (creatorsError) {
+    console.error(
+      "Error fetching creators for detection:",
+      creatorsError.message
+    );
+  } else if (creatorsData) {
+    for (const row of creatorsData as Array<{
+      youtube_channel_id: string;
+      display_name: string;
+      handle: string | null;
+      creator_slug: string | null;
+    }>) {
+      if (row.youtube_channel_id) {
+        byChannel.set(row.youtube_channel_id, {
+          channelId: row.youtube_channel_id,
+          displayName: row.display_name,
+          handle: row.handle,
+          creatorSlug: row.creator_slug,
+        });
+      }
+    }
+  }
+
+  const { data: channelsData, error: channelsError } = await supabase
+    .from("curated_channels")
+    .select(CURATED_CHANNEL_DETECTION_COLUMNS)
+    .eq("is_active", true);
+
+  if (channelsError) {
+    console.error(
+      "Error fetching curated channels for detection:",
+      channelsError.message
+    );
+  } else if (channelsData) {
+    for (const row of channelsData as Array<{
+      channel_id: string;
+      display_name: string;
+    }>) {
+      if (row.channel_id && !byChannel.has(row.channel_id)) {
+        byChannel.set(row.channel_id, {
+          channelId: row.channel_id,
+          displayName: row.display_name,
+        });
+      }
+    }
+  }
+
+  return Array.from(byChannel.values());
+}
+
+/**
  * Executes hybrid keyword (tsvector) + semantic (pgvector) search via
  * the `search_studies_hybrid` PostgreSQL RPC, projecting summary columns only.
+ * Automatically scopes unambiguous single-creator natural-language queries with
+ * a 0-result fallback to unfiltered hybrid search reusing the same embedding.
  */
 export async function searchStudiesHybrid(
   rawParams: Partial<CreatorVideoSearchInput>
@@ -483,17 +574,38 @@ export async function searchStudiesHybrid(
 
   const params = parsed.data;
   const embedding = params.q ? await generateQueryEmbedding(params.q) : null;
-  const supabase = createPublicClient();
+  const queryEmbeddingParam = embedding ? `[${embedding.join(",")}]` : null;
 
-  const { data, error } = await supabase.rpc("search_studies_hybrid", {
+  let detectedSource: "explicit" | "auto" | "none" = params.channelId
+    ? "explicit"
+    : "none";
+  let effectiveChannelId: string | null = params.channelId ?? null;
+
+  if (!params.channelId && params.q) {
+    const creators = await fetchCreatorDetectionRecords();
+    const detected = detectSingleCreatorFromQuery(
+      params.q,
+      creators,
+      params.channelId
+    );
+    detectedSource = detected.source;
+    effectiveChannelId = detected.channelId ?? null;
+  }
+
+  const supabase = createPublicClient();
+  const baseRpcArgs = {
     query_text: params.q,
-    query_embedding: embedding ? `[${embedding.join(",")}]` : null,
+    query_embedding: queryEmbeddingParam,
     filter_hub: params.hub ?? null,
     filter_guideline_slug: params.guidelineSlug ?? null,
-    filter_channel_id: params.channelId ?? null,
     filter_research_anchored_only: params.researchAnchoredOnly ?? null,
     filter_trained_only: params.trainedOnly ?? params.trained_only ?? null,
     match_limit: params.limit,
+  };
+
+  const { data, error } = await supabase.rpc("search_studies_hybrid", {
+    ...baseRpcArgs,
+    filter_channel_id: effectiveChannelId,
   });
 
   if (error || !data) {
@@ -503,8 +615,34 @@ export async function searchStudiesHybrid(
     return { results: [], usedSemantic: false };
   }
 
+  const rows = data as HybridSearchResult[];
+  if (detectedSource === "auto" && rows.length === 0) {
+    const { data: fallbackData, error: fallbackError } = await supabase.rpc(
+      "search_studies_hybrid",
+      {
+        ...baseRpcArgs,
+        filter_channel_id: null,
+      }
+    );
+
+    if (fallbackError || !fallbackData) {
+      if (fallbackError) {
+        console.error(
+          "Error running unfiltered search_studies_hybrid fallback:",
+          fallbackError.message
+        );
+      }
+      return { results: [], usedSemantic: false };
+    }
+
+    return {
+      results: fallbackData as HybridSearchResult[],
+      usedSemantic: embedding !== null,
+    };
+  }
+
   return {
-    results: data as HybridSearchResult[],
+    results: rows,
     usedSemantic: embedding !== null,
   };
 }

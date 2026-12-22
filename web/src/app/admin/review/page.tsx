@@ -1,4 +1,5 @@
 import { ShieldCheck } from "@/components/ui/pixel-icons";
+import { AiCacheControlPanel } from "@/components/admin/ai-cache-control-panel";
 import { ConsensusDriftCard } from "@/components/admin/consensus-drift-card";
 import { CuratedChannelsPanel } from "@/components/admin/curated-channels-panel";
 import { ManualVideoSubmissionForm } from "@/components/admin/manual-video-submission-form";
@@ -8,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import {
   fetchMonthlyCaptionCreditUsage,
   getAdminCuratedChannels,
+  getAiSearchCacheStats,
   getPendingReviewQueue,
 } from "@/lib/queries/admin";
 import { getLivingGuidelines } from "@/lib/queries/guidelines";
@@ -39,11 +41,13 @@ export default async function AdminReviewPage() {
     creditUsage,
     curatedChannels,
     guidelines,
+    aiCacheStats,
   ] = await Promise.all([
     getPendingReviewQueue(),
     fetchMonthlyCaptionCreditUsage(),
     getAdminCuratedChannels(),
     getLivingGuidelines(),
+    getAiSearchCacheStats(),
   ]);
 
   const guidelineCount = guidelines.length;
@@ -187,6 +191,21 @@ export default async function AdminReviewPage() {
             </div>
           )}
         </Card>
+      </section>
+
+      <section aria-labelledby="ai-search-cache-heading" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            id="ai-search-cache-heading"
+            className="font-pixel text-sm font-bold uppercase tracking-wider text-ink"
+          >
+            AI SEARCH CACHE
+          </h2>
+          <Badge variant={aiCacheStats.activeEntries > 0 ? "accent" : "muted"}>
+            {aiCacheStats.activeEntries} Active Entries
+          </Badge>
+        </div>
+        <AiCacheControlPanel initialCount={aiCacheStats.activeEntries} />
       </section>
 
       <section aria-labelledby="drift-heading" className="space-y-4">
