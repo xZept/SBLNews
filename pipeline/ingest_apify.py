@@ -1743,24 +1743,244 @@ def run_ingestion(
     return summary
 
 
+_MIN_CREATOR_ALIAS_LENGTH = 3
+
+# Mirrors STOPWORD_TOKENS in web/src/lib/ai-search/creator-detection.ts so
+# targeted --invalidate-cache invalidates the same single-creator queries.
+_CREATOR_TOKEN_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "best",
+        "big",
+        "body",
+        "build",
+        "building",
+        "chest",
+        "coach",
+        "core",
+        "day",
+        "days",
+        "do",
+        "doc",
+        "does",
+        "dr",
+        "evidence",
+        "exercise",
+        "exercises",
+        "fat",
+        "fit",
+        "fitness",
+        "for",
+        "form",
+        "from",
+        "full",
+        "gain",
+        "gains",
+        "get",
+        "growth",
+        "guide",
+        "gym",
+        "high",
+        "how",
+        "hypertrophy",
+        "in",
+        "intensity",
+        "is",
+        "it",
+        "lab",
+        "leg",
+        "legs",
+        "lift",
+        "lifting",
+        "low",
+        "mass",
+        "max",
+        "min",
+        "more",
+        "muscle",
+        "muscles",
+        "natural",
+        "new",
+        "not",
+        "nutrition",
+        "of",
+        "on",
+        "one",
+        "optimal",
+        "or",
+        "peak",
+        "plan",
+        "power",
+        "pro",
+        "program",
+        "progressive",
+        "protein",
+        "rep",
+        "reps",
+        "research",
+        "rest",
+        "rom",
+        "routine",
+        "science",
+        "set",
+        "sets",
+        "should",
+        "sleep",
+        "split",
+        "strength",
+        "studies",
+        "study",
+        "the",
+        "this",
+        "tips",
+        "to",
+        "train",
+        "trained",
+        "training",
+        "upper",
+        "volume",
+        "vs",
+        "week",
+        "weekly",
+        "what",
+        "why",
+        "with",
+        "workout",
+        "workouts",
+        "you",
+        "your",
+    }
+)
+
+# Mirrors STATIC_NICKNAME_OVERRIDES in web/src/lib/ai-search/creator-detection.ts.
+_CREATOR_STATIC_NICKNAME_OVERRIDES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (
+        ("hypertrophy-academy", "hypertrophy academy", "dxklan", "hypertrophyacademy"),
+        ("declan",),
+    ),
+)
+
+
+def _normalize_creator_text(value: str) -> str:
+    return re.sub(r"\s+", " ", value.lower()).strip()
+
+
+def _extract_base_and_parentheticals(display_name: str) -> tuple[str, list[str]]:
+    parentheticals: list[str] = []
+
+    def _capture(match: re.Match[str]) -> str:
+        normalized = _normalize_creator_text(match.group(1))
+        if len(normalized) >= _MIN_CREATOR_ALIAS_LENGTH:
+            parentheticals.append(normalized)
+        return " "
+
+    base = _normalize_creator_text(re.sub(r"\(([^)]+)\)", _capture, display_name))
+    return base, parentheticals
+
+
+def _extract_first_creator_token(display_name_base: str) -> str | None:
+    cleaned = _normalize_creator_text(re.sub(r"[^a-zA-Z0-9\s]", " ", display_name_base))
+    first = cleaned.split(" ", 1)[0] if cleaned else ""
+    if len(first) < _MIN_CREATOR_ALIAS_LENGTH or first in _CREATOR_TOKEN_STOPWORDS:
+        return None
+    return first
+
+
+def _is_placeholder_handle(handle: str) -> bool:
+    normalized = _normalize_creator_text(handle).lstrip("@")
+    return normalized.startswith("pending resolve")
+
+
+def _add_creator_alias_if_valid(target: set[str], raw: str | None) -> None:
+    if not raw:
+        return
+    normalized = _normalize_creator_text(raw)
+    if len(normalized) < _MIN_CREATOR_ALIAS_LENGTH or normalized in _CREATOR_TOKEN_STOPWORDS:
+        return
+    target.add(normalized)
+
+
+def _get_creator_override_aliases(
+    *,
+    display_name: str,
+    creator_slug: str = "",
+    handle: str = "",
+) -> list[str]:
+    normalized_slug = _normalize_creator_text(creator_slug)
+    normalized_name = _normalize_creator_text(display_name)
+    normalized_handle = (
+        ""
+        if _is_placeholder_handle(handle)
+        else _normalize_creator_text(handle).lstrip("@")
+    )
+    aliases: list[str] = []
+    for match_keys, override_aliases in _CREATOR_STATIC_NICKNAME_OVERRIDES:
+        if any(
+            normalized_slug == key
+            or normalized_handle == key
+            or key in normalized_name
+            for key in match_keys
+        ):
+            aliases.extend(_normalize_creator_text(alias) for alias in override_aliases)
+    return aliases
+
+
 def _collect_creator_tokens(
     creator: CreatorRow | None,
     fallback_name: str,
+    *,
+    all_creators: Sequence[CreatorRow] | None = None,
 ) -> list[str]:
-    """Derive case-insensitive search-invalidation tokens for an affected creator."""
-    tokens: list[str] = []
-    if creator is not None:
-        if creator.display_name.strip():
-            tokens.append(creator.display_name.strip().lower())
-        slug_phrase = creator.creator_slug.replace("-", " ").strip().lower()
-        if slug_phrase:
-            tokens.append(slug_phrase)
-        handle = creator.handle.lstrip("@").strip().lower()
-        if handle:
-            tokens.append(handle)
-    elif fallback_name.strip():
-        tokens.append(fallback_name.strip().lower())
-    return tokens
+    """Derive case-insensitive search-invalidation tokens matching creator-detection.ts."""
+    tokens: set[str] = set()
+    display_name = (
+        creator.display_name if creator is not None and creator.display_name.strip() else fallback_name
+    )
+    base, parentheticals = _extract_base_and_parentheticals(display_name)
+
+    _add_creator_alias_if_valid(tokens, display_name)
+    _add_creator_alias_if_valid(tokens, base)
+    for part in parentheticals:
+        _add_creator_alias_if_valid(tokens, part)
+
+    creator_slug = creator.creator_slug if creator is not None else ""
+    handle = creator.handle if creator is not None else ""
+
+    if handle and not _is_placeholder_handle(handle):
+        normalized_handle = _normalize_creator_text(handle)
+        _add_creator_alias_if_valid(tokens, normalized_handle)
+        _add_creator_alias_if_valid(tokens, normalized_handle.lstrip("@"))
+
+    if creator_slug:
+        normalized_slug = _normalize_creator_text(creator_slug)
+        _add_creator_alias_if_valid(tokens, normalized_slug.replace("-", " "))
+        _add_creator_alias_if_valid(tokens, normalized_slug)
+
+    first_token = _extract_first_creator_token(base)
+    if first_token:
+        if all_creators is not None:
+            owners: set[str] = set()
+            for candidate in all_creators:
+                cand_base, _ = _extract_base_and_parentheticals(candidate.display_name)
+                if _extract_first_creator_token(cand_base) == first_token:
+                    channel_key = candidate.youtube_channel_id.strip() or candidate.id
+                    owners.add(channel_key)
+            if len(owners) == 1:
+                tokens.add(first_token)
+        else:
+            tokens.add(first_token)
+
+    for override_alias in _get_creator_override_aliases(
+        display_name=display_name,
+        creator_slug=creator_slug,
+        handle=handle,
+    ):
+        _add_creator_alias_if_valid(tokens, override_alias)
+
+    return sorted(tokens)
 
 
 def run_reanalysis(
@@ -1964,7 +2184,9 @@ def run_reanalysis(
 
             reanalyzed_count += 1
             updated_study_ids.append(study.id)
-            affected_creator_tokens.update(_collect_creator_tokens(creator, creator_name))
+            affected_creator_tokens.update(
+                _collect_creator_tokens(creator, creator_name, all_creators=creators)
+            )
 
         except GeminiDailyQuotaExhausted as exc:
             logger.warning("Gemini daily quota exhausted during re-analysis; stopping cleanly: %s", exc)

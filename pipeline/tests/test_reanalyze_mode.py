@@ -481,6 +481,56 @@ def test_invalidate_cache_invokes_rpc_when_reanalyzed_count_at_least_one() -> No
     assert payload["p_study_ids"] == ["study-1"]
     assert "hypertrophy academy" in payload["p_creator_tokens"]
     assert "dxklan" in payload["p_creator_tokens"]
+    assert "declan" in payload["p_creator_tokens"]
+
+
+def test_collect_creator_tokens_derives_aliases_and_ignores_placeholder_handles() -> None:
+    hypertrophy = ingest.CreatorRow(
+        id="creator-1",
+        creator_slug="hypertrophy-academy",
+        display_name="Hypertrophy Academy (Dxklan)",
+        handle="@dxklan",
+        youtube_channel_id="UC1234567890",
+    )
+    keenan = ingest.CreatorRow(
+        id="creator-2",
+        creator_slug="keenan-malloy",
+        display_name="Keenan Malloy (The Muscle Nerd)",
+        handle="Pending Resolve...",
+        youtube_channel_id="UC2222222222",
+    )
+    keenan_dup = ingest.CreatorRow(
+        id="creator-3",
+        creator_slug="keenan-lifts",
+        display_name="Keenan Lifts",
+        handle="@keenanlifts",
+        youtube_channel_id="UC3333333333",
+    )
+
+    ha_tokens = ingest._collect_creator_tokens(hypertrophy, "", all_creators=[hypertrophy, keenan])
+    assert "hypertrophy academy" in ha_tokens
+    assert "dxklan" in ha_tokens
+    assert "declan" in ha_tokens
+    assert "hypertrophy" not in ha_tokens  # stopword first token excluded
+
+    keenan_unique_tokens = ingest._collect_creator_tokens(
+        keenan, "", all_creators=[hypertrophy, keenan]
+    )
+    assert "keenan malloy" in keenan_unique_tokens
+    assert "the muscle nerd" in keenan_unique_tokens
+    assert "keenan" in keenan_unique_tokens
+    assert not any("pending resolve" in tok for tok in keenan_unique_tokens)
+
+    keenan_ambiguous_tokens = ingest._collect_creator_tokens(
+        keenan, "", all_creators=[hypertrophy, keenan, keenan_dup]
+    )
+    assert "keenan" not in keenan_ambiguous_tokens
+    assert "keenan malloy" in keenan_ambiguous_tokens
+
+    fallback_tokens = ingest._collect_creator_tokens(None, "Hypertrophy Academy (Dxklan)")
+    assert "hypertrophy academy" in fallback_tokens
+    assert "dxklan" in fallback_tokens
+    assert "declan" in fallback_tokens
 
 
 def test_cli_flags_dispatch_to_run_reanalysis(monkeypatch: pytest.MonkeyPatch) -> None:
