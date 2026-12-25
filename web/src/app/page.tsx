@@ -1,4 +1,5 @@
-import { fetchCuratedChannels, getFeedStudies } from "@/lib/queries/studies";
+import { fetchCuratedChannels, getFeedStudiesPage } from "@/lib/queries/studies";
+import { FEED_PAGE_SIZE } from "@/lib/pagination";
 import { getLivingGuidelines } from "@/lib/queries/guidelines";
 import { getTopAuraUsers } from "@/lib/queries/social";
 import { FeedClient } from "@/components/feed/feed-client";
@@ -13,8 +14,8 @@ import { TopUsersRail } from "@/components/social/top-users-rail";
 export const revalidate = 3600;
 
 export default async function HomePage() {
-  const [studies, channels, guidelines, topUsers] = await Promise.all([
-    getFeedStudies(),
+  const [feedPage, channels, guidelines, topUsers] = await Promise.all([
+    getFeedStudiesPage({ tab: "daily", page: 1, pageSize: FEED_PAGE_SIZE }),
     fetchCuratedChannels(),
     getLivingGuidelines(),
     getTopAuraUsers(10),
@@ -33,7 +34,7 @@ export default async function HomePage() {
 
   return (
     <FeedFilterProvider
-      initialTotalCount={studies.length}
+      initialTotalCount={feedPage.totalCount}
       initialChannels={channels}
       initialGuidelines={guidelineOptions}
     >
@@ -76,7 +77,10 @@ export default async function HomePage() {
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[280px_minmax(0,1fr)]">
               <TopUsersRail users={topUsers} />
               <FeedClient
-                initialStudies={studies}
+                initialStudies={feedPage.items}
+                initialTotalCount={feedPage.totalCount}
+                initialCurrentPage={feedPage.currentPage}
+                initialTotalPages={feedPage.totalPages}
                 channels={channels}
                 guidelines={guidelineOptions}
                 guidelineNameBySlug={guidelineNameBySlug}

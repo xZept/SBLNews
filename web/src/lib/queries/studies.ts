@@ -15,7 +15,8 @@ import {
   type StudyDetail,
   type StudySummary,
 } from "@/lib/queries/projections";
-import { SEARCH_QUERY_MAX_LENGTH } from "@/lib/validations/search";
+import { SEARCH_QUERY_MAX_LENGTH, type FeedTab } from "@/lib/validations/search";
+import { FEED_PAGE_SIZE, clampPageNumber } from "@/lib/pagination";
 import {
   GEMINI_EMBEDDING_MODEL,
   generateQueryEmbedding,
@@ -159,6 +160,157 @@ function normalizeExtractedClaims(raw: unknown): ExtractedClaim[] {
 function normalizeStringArray(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((item): item is string => typeof item === "string");
+}
+
+export interface FeedStudiesPageParams {
+  tab?: FeedTab;
+  page?: number | string;
+  pageSize?: number;
+  hub?: GuidelineHubType | null;
+  guidelineSlug?: string | null;
+  channelId?: string | null;
+  researchAnchoredOnly?: boolean;
+  trainedOnly?: boolean;
+}
+
+export interface FeedStudiesPageResult {
+  items: StudySummary[];
+  totalCount: number;
+  currentPage: number;
+  totalPages: number;
+}
+
+/**
+ * Fetches a paginated slice of published creator videos for the main feed (/)
+ * along with the exact matching total count across the entire database.
+ * Uses the cookie-free public Supabase client and strictly projects
+ * STUDY_SUMMARY_COLUMNS.
+ */
+export async function getFeedStudiesPage(
+  params: FeedStudiesPageParams = {}
+): Promise<FeedStudiesPageResult> {
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  ) {
+    return { items: [], totalCount: 0, currentPage: 1, totalPages: 1 };
+  }
+
+  const tab: FeedTab =
+    params.tab === "weekly" || params.tab === "top" ? params.tab : "daily";
+  const pageSize =
+    typeof params.pageSize === "number" &&
+    Number.isFinite(params.pageSize) &&
+    params.pageSize > 0
+      ? Math.min(50, Math.trunc(params.pageSize))
+      : FEED_PAGE_SIZE;
+
+  const supabase = createPublicClient();
+  const sevenDaysAgoIso =
+    tab === "weekly"
+      ? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
+      : null;
+
+  let countQuery = supabase
+    .from("studies")
+    .select("id", { head: true, count: "exact" })
+    .eq("publication_status", "published");
+
+  if (params.hub) {
+    countQuery = countQuery.eq("primary_hub", params.hub);
+  }
+  if (params.guidelineSlug) {
+    countQuery = countQuery.contains("matched_guideline_slugs", [
+      params.guidelineSlug,
+    ]);
+  }
+  if (params.channelId) {
+    countQuery = countQuery.eq("channel_id", params.channelId);
+  }
+  if (params.researchAnchoredOnly) {
+    countQuery = countQuery.eq("has_research_anchor", true);
+  }
+  if (params.trainedOnly) {
+    countQuery = countQuery.eq("is_trained_population", true);
+  }
+  if (sevenDaysAgoIso) {
+    countQuery = countQuery.gte("published_at", sevenDaysAgoIso);
+  }
+
+  const { count, error: countError } = await countQuery;
+
+  if (countError) {
+    console.error("Error counting feed studies:", countError.message);
+    return { items: [], totalCount: 0, currentPage: 1, totalPages: 1 };
+  }
+
+  const totalCount = typeof count === "number" ? count : 0;
+  if (totalCount === 0) {
+    return { items: [], totalCount: 0, currentPage: 1, totalPages: 1 };
+  }
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const currentPage = clampPageNumber(params.page ?? 1, totalCount, pageSize);
+  const from = (currentPage - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  let dataQuery = supabase
+    .from("studies")
+    .select(STUDY_SUMMARY_COLUMNS)
+    .eq("publication_status", "published");
+
+  if (params.hub) {
+    dataQuery = dataQuery.eq("primary_hub", params.hub);
+  }
+  if (params.guidelineSlug) {
+    dataQuery = dataQuery.contains("matched_guideline_slugs", [
+      params.guidelineSlug,
+    ]);
+  }
+  if (params.channelId) {
+    dataQuery = dataQuery.eq("channel_id", params.channelId);
+  }
+  if (params.researchAnchoredOnly) {
+    dataQuery = dataQuery.eq("has_research_anchor", true);
+  }
+  if (params.trainedOnly) {
+    dataQuery = dataQuery.eq("is_trained_population", true);
+  }
+  if (sevenDaysAgoIso) {
+    dataQuery = dataQuery.gte("published_at", sevenDaysAgoIso);
+  }
+
+  if (tab === "weekly") {
+    dataQuery = dataQuery
+      .order("upvote_count", { ascending: false })
+      .order("published_at", { ascending: false })
+      .order("id", { ascending: false });
+  } else if (tab === "top") {
+    dataQuery = dataQuery
+      .order("upvote_count", { ascending: false })
+      .order("comment_count", { ascending: false })
+      .order("published_at", { ascending: false })
+      .order("id", { ascending: false });
+  } else {
+    dataQuery = dataQuery
+      .order("published_at", { ascending: false })
+      .order("upvote_count", { ascending: false })
+      .order("id", { ascending: false });
+  }
+
+  const { data, error } = await dataQuery.range(from, to);
+
+  if (error) {
+    console.error("Error fetching feed studies page:", error.message);
+    return { items: [], totalCount, currentPage, totalPages };
+  }
+
+  return {
+    items: (data ?? []) as StudySummary[],
+    totalCount,
+    currentPage,
+    totalPages,
+  };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { assertAdmin } from "@/lib/supabase/admin-guard";
+import { FEED_PAGE_SIZE, clampPageNumber } from "@/lib/pagination";
 import {
   STUDY_SUMMARY_COLUMNS,
   type AdminCuratedChannel,
@@ -73,8 +74,16 @@ export interface StudyOptionItem {
   publication_year: number;
 }
 
+export interface PendingReviewQueueOptions {
+  page?: number | string;
+  pageSize?: number;
+}
+
 export interface PendingReviewQueue {
   pendingStudies: PendingStudyItem[];
+  totalPendingCount: number;
+  currentPage: number;
+  totalPages: number;
   pendingAlerts: PendingDriftAlertItem[];
   recentPublishedStudies: StudyOptionItem[];
 }
@@ -143,21 +152,26 @@ function normalizeExtractedClaims(raw: unknown): ExtractedClaim[] {
 }
 
 /**
- * Fetches pending creator videos, pending Consensus Drift 19-variable diff
- * alerts, and recent published creator videos. Enforces server-side admin RBAC.
+ * Fetches a paginated slice of pending creator videos with an exact total count,
+ * pending Consensus Drift 19-variable diff alerts, and recent published creator
+ * videos. Enforces server-side admin RBAC.
  */
-export async function getPendingReviewQueue(): Promise<PendingReviewQueue> {
+export async function getPendingReviewQueue(
+  options: PendingReviewQueueOptions = {}
+): Promise<PendingReviewQueue> {
   const { supabase } = await assertAdmin();
+  const safePageSize =
+    typeof options.pageSize === "number" &&
+    Number.isFinite(options.pageSize) &&
+    options.pageSize > 0
+      ? Math.trunc(options.pageSize)
+      : FEED_PAGE_SIZE;
 
-  const [studiesRes, alertsRes, publishedRes] = await Promise.all([
+  const [pendingCountRes, alertsRes, publishedRes] = await Promise.all([
     supabase
       .from("studies")
-      .select(
-        `${STUDY_SUMMARY_COLUMNS}, extracted_claims, limitations, ingestion_source, created_at`
-      )
-      .eq("publication_status", "pending")
-      .order("created_at", { ascending: false })
-      .limit(50),
+      .select("id", { head: true, count: "exact" })
+      .eq("publication_status", "pending"),
     supabase
       .from("consensus_drift_alerts")
       .select(
@@ -211,9 +225,47 @@ export async function getPendingReviewQueue(): Promise<PendingReviewQueue> {
       .limit(50),
   ]);
 
-  const pendingStudies: PendingStudyItem[] = (
-    (studiesRes.data ?? []) as Record<string, unknown>[]
-  ).map((row) => ({
+  if (pendingCountRes.error) {
+    console.error(
+      "Error counting pending creator videos:",
+      pendingCountRes.error.message
+    );
+  }
+
+  const totalPendingCount =
+    typeof pendingCountRes.count === "number" ? pendingCountRes.count : 0;
+  const totalPages = Math.max(1, Math.ceil(totalPendingCount / safePageSize));
+  const currentPage = clampPageNumber(
+    options.page ?? 1,
+    totalPendingCount,
+    safePageSize
+  );
+
+  let pendingRows: Record<string, unknown>[] = [];
+  if (totalPendingCount > 0) {
+    const from = (currentPage - 1) * safePageSize;
+    const to = from + safePageSize - 1;
+    const studiesRes = await supabase
+      .from("studies")
+      .select(
+        `${STUDY_SUMMARY_COLUMNS}, extracted_claims, limitations, ingestion_source, created_at`
+      )
+      .eq("publication_status", "pending")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to);
+
+    if (studiesRes.error) {
+      console.error(
+        "Error fetching pending creator videos page:",
+        studiesRes.error.message
+      );
+    } else {
+      pendingRows = (studiesRes.data ?? []) as Record<string, unknown>[];
+    }
+  }
+
+  const pendingStudies: PendingStudyItem[] = pendingRows.map((row) => ({
     ...(row as unknown as PendingStudyItem),
     research_anchors: normalizeResearchAnchors(row.research_anchors),
     extracted_claims: normalizeExtractedClaims(row.extracted_claims),
@@ -264,6 +316,9 @@ export async function getPendingReviewQueue(): Promise<PendingReviewQueue> {
 
   return {
     pendingStudies,
+    totalPendingCount,
+    currentPage,
+    totalPages,
     pendingAlerts,
     recentPublishedStudies: (publishedRes.data ?? []) as StudyOptionItem[],
   };

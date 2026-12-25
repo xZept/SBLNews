@@ -34,16 +34,30 @@ function getLedgerStatusBadgeVariant(
   }
 }
 
-export default async function AdminReviewPage() {
+export default async function AdminReviewPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const rawPageParam = resolvedSearchParams.page;
+  const rawPage = Array.isArray(rawPageParam) ? rawPageParam[0] : rawPageParam;
+
   const { profile } = await requireAdminPage();
   const [
-    { pendingStudies, pendingAlerts },
+    {
+      pendingStudies,
+      totalPendingCount,
+      currentPage,
+      totalPages,
+      pendingAlerts,
+    },
     creditUsage,
     curatedChannels,
     guidelines,
     aiCacheStats,
   ] = await Promise.all([
-    getPendingReviewQueue(),
+    getPendingReviewQueue({ page: rawPage }),
     fetchMonthlyCaptionCreditUsage(),
     getAdminCuratedChannels(),
     getLivingGuidelines(),
@@ -244,13 +258,16 @@ export default async function AdminReviewPage() {
           >
             PENDING CREATOR VIDEOS QUEUE
           </h2>
-          <Badge variant={pendingStudies.length > 0 ? "rct" : "muted"}>
-            {pendingStudies.length} Pending
+          <Badge variant={totalPendingCount > 0 ? "rct" : "muted"}>
+            {totalPendingCount} Pending
           </Badge>
         </div>
 
         <PendingStudiesTable
           studies={pendingStudies}
+          totalPendingCount={totalPendingCount}
+          currentPage={currentPage}
+          totalPages={totalPages}
           guidelineNameBySlug={guidelineNameBySlug}
         />
       </section>

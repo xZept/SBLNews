@@ -10,6 +10,7 @@ import { StudyCard } from "@/components/feed/study-card";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { ArcadePagination } from "@/components/ui/arcade-pagination";
 import { Button } from "@/components/ui/button";
+import { getFeedStudiesPageAction } from "@/lib/actions/feed";
 import { FEED_PAGE_SIZE, paginateItems } from "@/lib/pagination";
 import { createClient } from "@/lib/supabase/client";
 import type {
@@ -19,6 +20,9 @@ import type {
 
 interface FeedClientProps {
   initialStudies: CreatorVideoSummary[];
+  initialTotalCount?: number;
+  initialCurrentPage?: number;
+  initialTotalPages?: number;
   channels?: CuratedChannel[];
   guidelines?: GuidelineFilterOption[];
   guidelineNameBySlug?: Record<string, string>;
@@ -26,6 +30,9 @@ interface FeedClientProps {
 
 export function FeedClient({
   initialStudies,
+  initialTotalCount,
+  initialCurrentPage = 1,
+  initialTotalPages,
   channels,
   guidelines,
   guidelineNameBySlug,
@@ -48,14 +55,101 @@ export function FeedClient({
     channels: ctxChannels,
     guidelines: ctxGuidelines,
   } = useFeedFilter();
-  const [currentPage, setCurrentPage] = React.useState(1);
+  const isServerPaginated = typeof initialTotalCount === "number";
+  const resolvedInitialTotal = initialTotalCount ?? initialStudies.length;
+  const resolvedInitialTotalPages =
+    initialTotalPages ??
+    Math.max(1, Math.ceil(resolvedInitialTotal / FEED_PAGE_SIZE));
+
+  const [currentPage, setCurrentPage] = React.useState(initialCurrentPage);
+  const [serverItems, setServerItems] =
+    React.useState<CreatorVideoSummary[]>(initialStudies);
+  const [serverTotalCount, setServerTotalCount] =
+    React.useState<number>(resolvedInitialTotal);
+  const [serverTotalPages, setServerTotalPages] = React.useState<number>(
+    resolvedInitialTotalPages
+  );
+  const [isLoadingPage, setIsLoadingPage] = React.useState(false);
+  const [fetchError, setFetchError] = React.useState<string | null>(null);
   const [votedStudyIds, setVotedStudyIds] = React.useState<Set<string>>(
     () => new Set()
   );
 
+  const isFirstServerSyncRef = React.useRef(true);
+  const requestIdRef = React.useRef(0);
+  const prevFilterKeyRef = React.useRef(
+    `${tab}|${hub}|${guidelineSlug}|${channelId}|${researchAnchoredOnly}|${trainedOnly}`
+  );
+
   React.useEffect(() => {
-    setCurrentPage(1);
+    const nextFilterKey = `${tab}|${hub}|${guidelineSlug}|${channelId}|${researchAnchoredOnly}|${trainedOnly}`;
+    if (prevFilterKeyRef.current !== nextFilterKey) {
+      prevFilterKeyRef.current = nextFilterKey;
+      setCurrentPage(1);
+    }
   }, [tab, hub, guidelineSlug, channelId, researchAnchoredOnly, trainedOnly]);
+
+  React.useEffect(() => {
+    if (!isServerPaginated) {
+      return;
+    }
+
+    const isDefaultState =
+      tab === "daily" &&
+      hub === "all" &&
+      guidelineSlug === "all" &&
+      channelId === "all" &&
+      !researchAnchoredOnly &&
+      !trainedOnly &&
+      currentPage === initialCurrentPage;
+
+    if (isFirstServerSyncRef.current) {
+      isFirstServerSyncRef.current = false;
+      if (isDefaultState) {
+        return;
+      }
+    }
+
+    const requestId = ++requestIdRef.current;
+    setIsLoadingPage(true);
+    setFetchError(null);
+
+    getFeedStudiesPageAction({
+      tab,
+      hub: hub === "all" ? null : hub,
+      guidelineSlug: guidelineSlug === "all" ? null : guidelineSlug,
+      channelId: channelId === "all" ? null : channelId,
+      researchAnchoredOnly,
+      trainedOnly,
+      page: currentPage,
+    })
+      .then((data) => {
+        if (requestId !== requestIdRef.current) return;
+        setServerItems(data.items);
+        setServerTotalCount(data.totalCount);
+        setServerTotalPages(data.totalPages);
+        if (data.currentPage !== currentPage) {
+          setCurrentPage(data.currentPage);
+        }
+        setIsLoadingPage(false);
+      })
+      .catch((err) => {
+        if (requestId !== requestIdRef.current) return;
+        console.error("Error loading feed page:", err);
+        setFetchError("Could not load creator videos. Please try again.");
+        setIsLoadingPage(false);
+      });
+  }, [
+    isServerPaginated,
+    tab,
+    hub,
+    guidelineSlug,
+    channelId,
+    researchAnchoredOnly,
+    trainedOnly,
+    currentPage,
+    initialCurrentPage,
+  ]);
 
   React.useEffect(() => {
     let mounted = true;
@@ -145,14 +239,34 @@ export function FeedClient({
     trainedOnly,
   ]);
 
-  const paginated = React.useMemo(
-    () => paginateItems(filteredAndSorted, currentPage, FEED_PAGE_SIZE),
-    [filteredAndSorted, currentPage]
-  );
+  const paginated = React.useMemo(() => {
+    if (isServerPaginated) {
+      return {
+        items: serverItems,
+        currentPage,
+        totalPages: serverTotalPages,
+        totalItems: serverTotalCount,
+        hasPrevPage: currentPage > 1,
+        hasNextPage: currentPage < serverTotalPages,
+      };
+    }
+    return paginateItems(filteredAndSorted, currentPage, FEED_PAGE_SIZE);
+  }, [
+    isServerPaginated,
+    serverItems,
+    serverTotalCount,
+    serverTotalPages,
+    filteredAndSorted,
+    currentPage,
+  ]);
+
+  const effectiveTotalCount = isServerPaginated
+    ? serverTotalCount
+    : filteredAndSorted.length;
 
   React.useEffect(() => {
-    setTotalCount(filteredAndSorted.length);
-  }, [filteredAndSorted.length, setTotalCount]);
+    setTotalCount(effectiveTotalCount);
+  }, [effectiveTotalCount, setTotalCount]);
 
   function handleResetFilters() {
     resetFilters();
@@ -175,12 +289,21 @@ export function FeedClient({
         onResearchAnchoredOnlyChange={setResearchAnchoredOnly}
         trainedOnly={trainedOnly}
         onTrainedOnlyChange={setTrainedOnly}
-        totalCount={filteredAndSorted.length}
+        totalCount={effectiveTotalCount}
         channels={channels ?? ctxChannels}
         guidelines={guidelines ?? ctxGuidelines}
       />
 
-      {filteredAndSorted.length === 0 ? (
+      {fetchError && (
+        <div
+          role="alert"
+          className="mb-4 rounded-sm border-2 border-border bg-badge-abstract px-4 py-2 font-mono text-xs font-semibold text-accent-ink"
+        >
+          {fetchError}
+        </div>
+      )}
+
+      {effectiveTotalCount === 0 && !isLoadingPage ? (
         <div className="border-b border-divider py-12 text-center">
           <div className="mb-3 flex justify-center">
             <BrandLogo size="md" />
@@ -205,7 +328,10 @@ export function FeedClient({
           </Button>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div
+          aria-busy={isLoadingPage}
+          className={isLoadingPage ? "space-y-4 opacity-60" : "space-y-4"}
+        >
           {paginated.items.map((study) => (
             <StudyCard
               key={study.id}

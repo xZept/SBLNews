@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check, ExternalLink, X } from "@/components/ui/pixel-icons";
 import { ArcadePagination } from "@/components/ui/arcade-pagination";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,9 @@ import {
 
 interface PendingStudiesTableProps {
   studies: PendingStudyItem[];
+  totalPendingCount?: number;
+  currentPage?: number;
+  totalPages?: number;
   guidelineNameBySlug?: Readonly<Record<string, string>>;
 }
 
@@ -37,10 +41,19 @@ interface BulkOutcomeSummary {
 
 export function PendingStudiesTable({
   studies,
+  totalPendingCount,
+  currentPage: serverCurrentPage,
+  totalPages: serverTotalPages,
   guidelineNameBySlug,
 }: PendingStudiesTableProps) {
+  const router = useRouter();
+  const isServerPaginated =
+    typeof totalPendingCount === "number" &&
+    typeof serverCurrentPage === "number" &&
+    typeof serverTotalPages === "number";
+
   const [items, setItems] = useState(studies);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [clientCurrentPage, setClientCurrentPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [confirmDecision, setConfirmDecision] = useState<
     "published" | "rejected" | null
@@ -72,7 +85,16 @@ export function PendingStudiesTable({
     });
   }, [studies]);
 
-  const paginated = paginateItems(items, currentPage, FEED_PAGE_SIZE);
+  const paginated = isServerPaginated
+    ? {
+        items,
+        currentPage: serverCurrentPage,
+        totalPages: serverTotalPages,
+        totalItems: totalPendingCount,
+        hasPrevPage: serverCurrentPage > 1,
+        hasNextPage: serverCurrentPage < serverTotalPages,
+      }
+    : paginateItems(items, clientCurrentPage, FEED_PAGE_SIZE);
   const currentPageIds = useMemo(
     () => paginated.items.map((study) => study.id),
     [paginated.items]
@@ -162,6 +184,9 @@ export function PendingStudiesTable({
         return next;
       });
       setFeedback(result.message);
+      if (isServerPaginated) {
+        router.refresh();
+      }
     });
   }
 
@@ -216,6 +241,9 @@ export function PendingStudiesTable({
           error: item.error,
         })),
       });
+      if (isServerPaginated && succeededSet.size > 0) {
+        router.refresh();
+      }
     });
   }
 
@@ -476,11 +504,19 @@ export function PendingStudiesTable({
             })}
           </div>
 
-          <ArcadePagination
-            currentPage={paginated.currentPage}
-            totalPages={paginated.totalPages}
-            onPageChange={setCurrentPage}
-          />
+          {isServerPaginated ? (
+            <ArcadePagination
+              currentPage={paginated.currentPage}
+              totalPages={paginated.totalPages}
+              hrefConfig={{ pathname: "/admin/review" }}
+            />
+          ) : (
+            <ArcadePagination
+              currentPage={paginated.currentPage}
+              totalPages={paginated.totalPages}
+              onPageChange={setClientCurrentPage}
+            />
+          )}
         </div>
       )}
 

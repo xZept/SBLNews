@@ -1,0 +1,320 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { mockAssertAdmin, mockCreatePublicClient } = vi.hoisted(() => ({
+  mockAssertAdmin: vi.fn(),
+  mockCreatePublicClient: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    ...props
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) =>
+    React.createElement("a", { href, ...props }, children),
+}));
+
+vi.mock("@/lib/supabase/admin-guard", () => ({
+  assertAdmin: mockAssertAdmin,
+}));
+
+vi.mock("@/lib/supabase/server", () => ({
+  createPublicClient: mockCreatePublicClient,
+  createClient: vi.fn(),
+}));
+
+import { PendingStudiesTable } from "../src/components/admin/pending-studies-table";
+import { getPendingReviewQueue, type PendingStudyItem } from "../src/lib/queries/admin";
+import { getFeedStudiesPage } from "../src/lib/queries/studies";
+
+function makeFakeStudy(index: number): PendingStudyItem {
+  return {
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    youtube_video_id: `vid_${String(index).padStart(7, "0")}`,
+    channel_id: "UC123",
+    channel_url: "https://youtube.com/channel/UC123",
+    creator_name: "Test Creator",
+    title: `Video ${index}`,
+    publication_year: 2026,
+    published_at: "2026-12-01T00:00:00.000Z",
+    primary_url: `https://youtube.com/watch?v=vid_${String(index).padStart(7, "0")}`,
+    video_embed_url: `https://www.youtube.com/embed/vid_${String(index).padStart(7, "0")}`,
+    duration_seconds: 600,
+    primary_hub: "Program Design & Volume",
+    matched_guideline_slugs: ["weekly-set-volume"],
+    summary_takeaway: "Summary",
+    has_research_anchor: false,
+    cites_meta_analysis: false,
+    cites_human_rct: false,
+    research_anchors: [],
+    is_trained_population: true,
+    upvote_count: index,
+    comment_count: 0,
+    extracted_claims: [],
+    limitations: [],
+    ingestion_source: "scheduled_rss",
+    created_at: "2026-12-01T00:00:00.000Z",
+  };
+}
+
+function createRangeTrackingClient(options: {
+  totalCount: number;
+  rows: unknown[];
+}) {
+  const calls: Array<{
+    table: string;
+    selectOpts?: unknown;
+    eqs: Array<[string, unknown]>;
+    contains: Array<[string, unknown]>;
+    gtes: Array<[string, unknown]>;
+    orders: Array<[string, unknown]>;
+    range?: [number, number];
+  }> = [];
+
+  const client = {
+    from(table: string) {
+      const record: (typeof calls)[number] = {
+        table,
+        eqs: [],
+        contains: [],
+        gtes: [],
+        orders: [],
+      };
+      calls.push(record);
+
+      const builder = {
+        select(_cols?: string, opts?: { head?: boolean; count?: string }) {
+          record.selectOpts = opts;
+          return builder;
+        },
+        eq(col: string, val: unknown) {
+          record.eqs.push([col, val]);
+          return builder;
+        },
+        contains(col: string, val: unknown) {
+          record.contains.push([col, val]);
+          return builder;
+        },
+        gte(col: string, val: unknown) {
+          record.gtes.push([col, val]);
+          return builder;
+        },
+        order(col: string, opts?: unknown) {
+          record.orders.push([col, opts]);
+          return builder;
+        },
+        limit() {
+          return Promise.resolve({ data: [], error: null });
+        },
+        range(from: number, to: number) {
+          record.range = [from, to];
+          return Promise.resolve({ data: options.rows, error: null });
+        },
+        then(
+          onFulfilled: (value: {
+            count: number | null;
+            data: unknown[] | null;
+            error: null;
+          }) => unknown
+        ) {
+          return Promise.resolve({
+            count: options.totalCount,
+            data: null,
+            error: null,
+          }).then(onFulfilled);
+        },
+      };
+      return builder;
+    },
+  };
+
+  return { client, calls };
+}
+
+describe("getPendingReviewQueue server pagination & exact counts", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("returns exact totalPendingCount > 50 and fetches the requested range", async () => {
+    const pageRows = [makeFakeStudy(61), makeFakeStudy(62)];
+    const { client, calls } = createRangeTrackingClient({
+      totalCount: 73,
+      rows: pageRows,
+    });
+    mockAssertAdmin.mockResolvedValueOnce({
+      user: { id: "admin-1" },
+      supabase: client,
+    });
+
+    const queue = await getPendingReviewQueue({ page: 6, pageSize: 12 });
+
+    expect(queue.totalPendingCount).toBe(73);
+    expect(queue.currentPage).toBe(6);
+    expect(queue.totalPages).toBe(7);
+    expect(queue.pendingStudies).toHaveLength(2);
+
+    const rangeCall = calls.find((c) => c.table === "studies" && c.range);
+    expect(rangeCall?.range).toEqual([60, 71]);
+    expect(rangeCall?.eqs).toContainEqual(["publication_status", "pending"]);
+  });
+
+  it("clamps out-of-range page numbers using the exact DB count", async () => {
+    const { client, calls } = createRangeTrackingClient({
+      totalCount: 60,
+      rows: [],
+    });
+    mockAssertAdmin.mockResolvedValueOnce({
+      user: { id: "admin-1" },
+      supabase: client,
+    });
+
+    const queue = await getPendingReviewQueue({ page: 99, pageSize: 12 });
+
+    expect(queue.totalPendingCount).toBe(60);
+    expect(queue.totalPages).toBe(5);
+    expect(queue.currentPage).toBe(5);
+
+    const rangeCall = calls.find((c) => c.table === "studies" && c.range);
+    expect(rangeCall?.range).toEqual([48, 59]);
+  });
+});
+
+describe("getFeedStudiesPage server pagination & exact counts", () => {
+  const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const originalKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
+  });
+
+  afterAll(() => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = originalUrl;
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = originalKey;
+  });
+
+  it("returns exact totalCount > 100 and fetches the requested range with filters", async () => {
+    const pageRows = [makeFakeStudy(121)];
+    const { client, calls } = createRangeTrackingClient({
+      totalCount: 145,
+      rows: pageRows,
+    });
+    mockCreatePublicClient.mockReturnValueOnce(client);
+
+    const result = await getFeedStudiesPage({
+      tab: "weekly",
+      hub: "Program Design & Volume",
+      guidelineSlug: "weekly-set-volume",
+      channelId: "UC123",
+      researchAnchoredOnly: true,
+      trainedOnly: true,
+      page: 11,
+      pageSize: 12,
+    });
+
+    expect(result.totalCount).toBe(145);
+    expect(result.currentPage).toBe(11);
+    expect(result.totalPages).toBe(13);
+    expect(result.items).toHaveLength(1);
+
+    const rangeCall = calls.find((c) => c.table === "studies" && c.range);
+    expect(rangeCall?.range).toEqual([120, 131]);
+    expect(rangeCall?.eqs).toContainEqual(["publication_status", "published"]);
+    expect(rangeCall?.eqs).toContainEqual([
+      "primary_hub",
+      "Program Design & Volume",
+    ]);
+    expect(rangeCall?.eqs).toContainEqual(["channel_id", "UC123"]);
+    expect(rangeCall?.eqs).toContainEqual(["has_research_anchor", true]);
+    expect(rangeCall?.eqs).toContainEqual(["is_trained_population", true]);
+    expect(rangeCall?.contains).toContainEqual([
+      "matched_guideline_slugs",
+      ["weekly-set-volume"],
+    ]);
+    expect(rangeCall?.gtes.some(([col]) => col === "published_at")).toBe(true);
+    expect(rangeCall?.orders[0]?.[0]).toBe("upvote_count");
+  });
+
+  it("clamps out-of-range page numbers against totalCount", async () => {
+    const { client, calls } = createRangeTrackingClient({
+      totalCount: 130,
+      rows: [],
+    });
+    mockCreatePublicClient.mockReturnValueOnce(client);
+
+    const result = await getFeedStudiesPage({
+      tab: "top",
+      page: 999,
+      pageSize: 12,
+    });
+
+    expect(result.totalCount).toBe(130);
+    expect(result.totalPages).toBe(11);
+    expect(result.currentPage).toBe(11);
+
+    const rangeCall = calls.find((c) => c.table === "studies" && c.range);
+    expect(rangeCall?.range).toEqual([120, 131]);
+    expect(rangeCall?.orders.map(([col]) => col)).toEqual([
+      "upvote_count",
+      "comment_count",
+      "published_at",
+      "id",
+    ]);
+  });
+});
+
+describe("Server pagination wiring contracts", () => {
+  it("renders URL-driven pagination links in PendingStudiesTable when server-paginated", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(PendingStudiesTable, {
+        studies: [makeFakeStudy(1)],
+        totalPendingCount: 73,
+        currentPage: 2,
+        totalPages: 7,
+      })
+    );
+
+    expect(html).toContain("PAGE 2 / 7");
+    expect(html).toContain('href="/admin/review?page=3"');
+    expect(html).toContain('href="/admin/review?page=7"');
+  });
+
+  it("wires totalPendingCount in AdminReviewPage instead of pendingStudies.length", () => {
+    const src = readFileSync(
+      path.resolve(process.cwd(), "src/app/admin/review/page.tsx"),
+      "utf8"
+    );
+
+    expect(src).toContain("{totalPendingCount} Pending");
+    expect(src).not.toContain("{pendingStudies.length} Pending");
+    expect(src).toContain("totalPendingCount={totalPendingCount}");
+    expect(src).toContain("currentPage={currentPage}");
+    expect(src).toContain("totalPages={totalPages}");
+  });
+
+  it("wires getFeedStudiesPage and totalCount in HomePage while keeping ISR", () => {
+    const src = readFileSync(
+      path.resolve(process.cwd(), "src/app/page.tsx"),
+      "utf8"
+    );
+
+    expect(src).toContain("export const revalidate = 3600;");
+    expect(src).toContain("getFeedStudiesPage");
+    expect(src).toContain("initialTotalCount={feedPage.totalCount}");
+    expect(src).toContain("initialTotalPages={feedPage.totalPages}");
+    expect(src).not.toContain("initialTotalCount={studies.length}");
+  });
+});
