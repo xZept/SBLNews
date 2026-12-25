@@ -1445,12 +1445,24 @@ def run_ingestion(
         candidate_videos = discovered_videos + retry_videos
 
         if candidate_videos:
+            # Gate Tier 2 (Supadata) to final retry attempts only so first-attempt
+            # Apify proxy blocks get fresh-IP Tier 1 retries before spending credits.
+            supadata_eligible_ids: set[str] | None = (
+                {
+                    v.external_video_id
+                    for v in retry_videos
+                    if v.transcript_retry_count >= max_retries - 1
+                }
+                if max_retries > 0
+                else None
+            )
             waterfall = fetch_transcripts_waterfall(
                 [v.external_video_id for v in candidate_videos],
                 token=apify_token,
                 supadata_api_key=supadata_api_key,
                 session=active_session,
                 sleep_fn=sleep_fn,
+                supadata_eligible_ids=supadata_eligible_ids,
             )
             attempt_at = datetime.now(timezone.utc).isoformat()
             supreme_coder_ok += waterfall.supreme_coder_ok

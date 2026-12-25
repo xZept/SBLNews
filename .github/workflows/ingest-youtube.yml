@@ -83,6 +83,7 @@ jobs:
       - name: Ingest transcripts and extract guidelines
         env:
           TIER1_BATCH_SIZE: ${{ vars.TIER1_BATCH_SIZE || '25' }}
+          APIFY_MEMORY_MB: ${{ vars.APIFY_MEMORY_MB || '512' }}
           SUPADATA_MAX_PER_RUN: ${{ vars.SUPADATA_MAX_PER_RUN || '10' }}
           MAX_TRANSCRIPT_RETRIES: ${{ vars.MAX_TRANSCRIPT_RETRIES || '3' }}
           TRANSCRIPT_RETRY_COOLDOWN_HOURS: ${{ vars.TRANSCRIPT_RETRY_COOLDOWN_HOURS || '24' }}

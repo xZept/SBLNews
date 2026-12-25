@@ -925,6 +925,7 @@ def test_budget_priority_single_waterfall_and_retry_state_transitions(
     ]
 
     waterfall_calls: list[list[str]] = []
+    waterfall_eligible_ids: list[set[str] | None] = []
     queue_limits: dict[str, str] = {}
     patches_by_id: dict[str, list[dict[str, Any]]] = {}
     pipeline_runs_posted: list[dict[str, Any]] = []
@@ -932,6 +933,7 @@ def test_budget_priority_single_waterfall_and_retry_state_transitions(
 
     def fake_waterfall(video_ids: list[str], **kwargs: Any) -> Any:
         waterfall_calls.append(list(video_ids))
+        waterfall_eligible_ids.append(kwargs.get("supadata_eligible_ids"))
         ok_transcript = ingest_apify.NormalizedTranscript(
             external_video_id="retryok0001",
             provider="supadata",
@@ -1042,6 +1044,8 @@ def test_budget_priority_single_waterfall_and_retry_state_transitions(
 
     # Single waterfall invocation combining discovered + retry videos.
     assert waterfall_calls == [["discfail001", "retryok0001", "retryfail01", "retrynocap1"]]
+    # Only final-retry video (transcript_retry_count == max_retries - 1 == 2) is Supadata-eligible.
+    assert waterfall_eligible_ids == [{"retrynocap1"}]
 
     # Retry success: transcribed (clears last_error, stamps attempt) -> pending.
     retry_ok_patches = patches_by_id["vid-retry-ok"]

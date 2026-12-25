@@ -60,7 +60,13 @@ def _make_session(
     runs: dict[str, dict[str, Any]] = {}
     post_counter = 0
 
-    def fake_post(url: str, json: dict[str, Any], headers: dict[str, str], timeout: int) -> MagicMock:
+    def fake_post(
+        url: str,
+        json: dict[str, Any],
+        headers: dict[str, str],
+        timeout: int,
+        params: dict[str, Any] | None = None,
+    ) -> MagicMock:
         nonlocal post_counter
         post_counter += 1
         outcome = apify_handler(post_counter, url, json)
@@ -635,13 +641,25 @@ def test_tier1_batch_size_45_urls_and_override_and_validation(monkeypatch: pytes
     assert batch_sizes_20 == [20, 20, 5]
 
     # Out-of-range and invalid values rejected fast
-    for bad_batch in ("19", "26", "abc", ""):
+    for bad_batch in ("9", "26", "abc", ""):
         monkeypatch.setenv("TIER1_BATCH_SIZE", bad_batch)
         with pytest.raises(ValueError, match="TIER1_BATCH_SIZE"):
             fetch_transcripts_waterfall([], token="tok-bad")
     monkeypatch.delenv("TIER1_BATCH_SIZE", raising=False)
     with pytest.raises(ValueError, match="TIER1_BATCH_SIZE"):
         fetch_transcripts_waterfall([], token="tok-bad", tier1_batch_size=True)  # type: ignore[arg-type]
+
+    # Valid override to 10 -> [10, 10, 10, 10, 5]
+    session_10, sleep_calls_10 = _make_session(handler)
+    fetch_transcripts_waterfall(
+        video_ids,
+        token="tok-10",
+        session=session_10,
+        sleep_fn=sleep_calls_10.append,
+        tier1_batch_size=10,
+    )
+    batch_sizes_10 = [len(call.kwargs["json"]["urls"]) for call in session_10.post.call_args_list]
+    assert batch_sizes_10 == [10, 10, 10, 10, 5]
 
     for bad_cap in ("-1", "xyz", ""):
         monkeypatch.setenv("SUPADATA_MAX_PER_RUN", bad_cap)
@@ -703,3 +721,76 @@ def test_independent_item_classification_in_25_url_partial_batch() -> None:
     assert set(result.transcript_failed.keys()) == {v_other_err}
     assert v_unplayable in result.transcripts
     assert v_dropped_2 in result.transcripts
+
+
+def test_apify_memory_mb_default_override_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(call_idx: int, url: str, payload: dict[str, Any]) -> Any:
+        items = [
+            {
+                "videoUrl": entry["url"],
+                "transcript": [{"text": "Ok.", "start": 0.0, "duration": 1.0}],
+            }
+            for entry in payload["urls"]
+        ]
+        return (201, ["SUCCEEDED"], items, 200)
+
+    # Default passes ?memory=512
+    session, sleep_calls = _make_session(handler)
+    fetch_transcripts_waterfall([_vid(1)], token="tok-mem", session=session, sleep_fn=sleep_calls.append)
+    assert session.post.call_args.kwargs["params"] == {"memory": "512"}
+
+    # Explicit env override passes ?memory=1024
+    monkeypatch.setenv("APIFY_MEMORY_MB", "1024")
+    session_env, sleep_calls_env = _make_session(handler)
+    fetch_transcripts_waterfall([_vid(1)], token="tok-mem", session=session_env, sleep_fn=sleep_calls_env.append)
+    assert session_env.post.call_args.kwargs["params"] == {"memory": "1024"}
+
+    for bad_mem in ("64", "65536", "abc", ""):
+        monkeypatch.setenv("APIFY_MEMORY_MB", bad_mem)
+        with pytest.raises(ValueError, match="APIFY_MEMORY_MB"):
+            fetch_transcripts_waterfall([], token="tok-bad")
+    monkeypatch.delenv("APIFY_MEMORY_MB", raising=False)
+    with pytest.raises(ValueError, match="APIFY_MEMORY_MB"):
+        fetch_transcripts_waterfall([], token="tok-bad", apify_memory_mb=True)  # type: ignore[arg-type]
+
+
+def test_supadata_eligible_ids_defers_ineligible_videos() -> None:
+    v_defer = _vid(1)
+    v_final_retry = _vid(2)
+
+    def apify_handler(call_idx: int, url: str, payload: dict[str, Any]) -> Any:
+        return (
+            201,
+            ["SUCCEEDED"],
+            [
+                {"videoId": v_defer, "errorCode": "VideoUnplayable", "error": "Sign in to confirm you're not a bot"},
+                {"videoId": v_final_retry, "errorCode": "VideoUnplayable", "error": "VideoUnplayable"},
+            ],
+            200,
+        )
+
+    supadata_calls: list[str] = []
+
+    def supadata_handler(url: str, params: dict[str, str], headers: dict[str, str]) -> MagicMock:
+        supadata_calls.append(params["url"])
+        return _mock_response(
+            200,
+            {"lang": "en", "content": [{"text": "Rescued on final retry.", "offset": 0, "duration": 1000}]},
+        )
+
+    session, sleep_calls = _make_session(apify_handler, supadata_handler)
+    result = fetch_transcripts_waterfall(
+        [v_defer, v_final_retry],
+        token="tok-gate",
+        supadata_api_key="supadata-key",
+        session=session,
+        sleep_fn=sleep_calls.append,
+        supadata_eligible_ids={v_final_retry},
+    )
+
+    assert supadata_calls == [f"https://www.youtube.com/watch?v={v_final_retry}"]
+    assert result.supadata_ok == 1
+    assert result.supadata_capped == 0
+    assert v_final_retry in result.transcripts
+    assert v_defer in result.transcript_failed
+    assert "deferred until final retry" in result.transcript_failed[v_defer]

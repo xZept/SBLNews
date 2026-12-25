@@ -1,6 +1,6 @@
 """Two-tier YouTube transcript waterfall provider.
 
-Tier 1 (Primary): ``supreme_coder~youtube-transcript-scraper`` (20-25 URLs/run, default 25)
+Tier 1 (Primary): ``supreme_coder~youtube-transcript-scraper`` (10-25 URLs/run, default 25)
 Tier 2 (Optional Fallback): Supadata ``/v1/youtube/transcript`` (when ``SUPADATA_API_KEY`` is set)
 
 Uses Apify's async run API (``POST /v2/acts/supreme_coder~youtube-transcript-scraper/runs`` ->
@@ -32,8 +32,11 @@ ACTOR_RUN_ITEMS_URL_TEMPLATE = f"{APIFY_API_BASE}/actor-runs/{{run_id}}/dataset/
 SUPADATA_YOUTUBE_TRANSCRIPT_URL = "https://api.supadata.ai/v1/youtube/transcript"
 
 TIER1_BATCH_SIZE = 25
-MIN_TIER1_BATCH_SIZE = 20
+MIN_TIER1_BATCH_SIZE = 10
 MAX_TIER1_BATCH_SIZE = 25
+DEFAULT_APIFY_MEMORY_MB = 512
+MIN_APIFY_MEMORY_MB = 128
+MAX_APIFY_MEMORY_MB = 32768
 DEFAULT_SUPADATA_MAX_PER_RUN = 10
 POLL_INTERVAL_SECONDS = 5.0
 MAX_RUN_WAIT_SECONDS = 300.0
@@ -144,6 +147,25 @@ def _resolve_tier1_batch_size(batch_size: int | None = None) -> int:
         raise ValueError(
             f"TIER1_BATCH_SIZE must be between {MIN_TIER1_BATCH_SIZE} and "
             f"{MAX_TIER1_BATCH_SIZE} inclusive, got {value}."
+        )
+    return value
+
+
+def _resolve_apify_memory_mb(memory_mb: int | None = None) -> int:
+    """Resolve and validate ``APIFY_MEMORY_MB`` strictly within ``128..32768`` MB."""
+    if memory_mb is not None:
+        value = _parse_int_config(memory_mb, "APIFY_MEMORY_MB")
+    else:
+        raw_env = os.environ.get("APIFY_MEMORY_MB")
+        value = (
+            _parse_int_config(raw_env, "APIFY_MEMORY_MB")
+            if raw_env is not None
+            else DEFAULT_APIFY_MEMORY_MB
+        )
+    if not (MIN_APIFY_MEMORY_MB <= value <= MAX_APIFY_MEMORY_MB):
+        raise ValueError(
+            f"APIFY_MEMORY_MB must be between {MIN_APIFY_MEMORY_MB} and "
+            f"{MAX_APIFY_MEMORY_MB} inclusive, got {value}."
         )
     return value
 
@@ -458,15 +480,18 @@ def _post_apify_batch(
     monotonic_fn: Callable[[], float] = time.monotonic,
     poll_interval_seconds: float = POLL_INTERVAL_SECONDS,
     max_wait_seconds: float = MAX_RUN_WAIT_SECONDS,
+    memory_mb: int | None = None,
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
     """Start an async Apify actor run, poll until terminal status, and read dataset items."""
+    post_kwargs: dict[str, Any] = {
+        "json": payload,
+        "headers": headers,
+        "timeout": DEFAULT_TIMEOUT_SECONDS,
+    }
+    if memory_mb is not None:
+        post_kwargs["params"] = {"memory": str(memory_mb)}
     try:
-        start_resp = session.post(
-            url,
-            json=payload,
-            headers=headers,
-            timeout=DEFAULT_TIMEOUT_SECONDS,
-        )
+        start_resp = session.post(url, **post_kwargs)
     except requests.RequestException as exc:
         return None, f"RequestException: {exc}"
 
@@ -623,11 +648,13 @@ def fetch_transcripts_waterfall(
     monotonic_fn: Callable[[], float] = time.monotonic,
     tier1_batch_size: int | None = None,
     supadata_max_per_run: int | None = None,
+    apify_memory_mb: int | None = None,
+    supadata_eligible_ids: set[str] | None = None,
 ) -> WaterfallResult:
     """Fetch English YouTube transcripts via ``supreme_coder`` (Tier 1) + Supadata (Tier 2).
 
     Tier 1 (``supreme_coder~youtube-transcript-scraper``) processes ``video_ids`` in
-    batches of 20-25 URLs (default 25) via Apify's async run API, reading dataset items
+    batches of 10-25 URLs (default 25) via Apify's async run API, reading dataset items
     even on ``FAILED`` or ``TIMED-OUT`` runs. Permanent caption failures are recorded in
     ``no_transcript`` and NEVER routed to Tier 2. Batch-level Tier 1 failures mark all
     videos in the batch ``transcript_failed`` directly without cascading to Supadata.
@@ -635,11 +662,13 @@ def fetch_transcripts_waterfall(
     Videos where ``supreme_coder`` returns ``VideoUnplayable`` (bot check) or drops
     the URL from a completed/partial batch are routed to optional Tier 2 Supadata
     fallback (native captions only, capped at ``SUPADATA_MAX_PER_RUN`` requests per run)
-    when ``SUPADATA_API_KEY`` is configured; otherwise (or if Supadata fails/caps) they
-    are marked ``transcript_failed`` with diagnostic context.
+    when ``SUPADATA_API_KEY`` is configured and (if ``supadata_eligible_ids`` is given)
+    the video ID is eligible; otherwise they are marked ``transcript_failed`` with
+    diagnostic context.
     """
     resolved_batch_size = _resolve_tier1_batch_size(tier1_batch_size)
     resolved_supadata_cap = _resolve_supadata_max_per_run(supadata_max_per_run)
+    resolved_memory_mb = _resolve_apify_memory_mb(apify_memory_mb)
 
     unique_ids = list(dict.fromkeys(video_ids))
     result = WaterfallResult()
@@ -668,6 +697,7 @@ def fetch_transcripts_waterfall(
                 headers,
                 sleep_fn=sleep_fn,
                 monotonic_fn=monotonic_fn,
+                memory_mb=resolved_memory_mb,
             )
             if batch_err is not None or items is None:
                 err_msg = batch_err or "Tier 1 empty response"
@@ -717,6 +747,12 @@ def fetch_transcripts_waterfall(
         supadata_exhausted = False
         for vid in fallback_queue:
             tier1_err = tier1_errors.get(vid, "unknown")
+            if supadata_eligible_ids is not None and vid not in supadata_eligible_ids:
+                result.transcript_failed[vid] = (
+                    f"Tier 1: {tier1_err} | Tier 2 deferred until final retry"
+                )
+                continue
+
             if not resolved_supadata_key:
                 result.transcript_failed[vid] = (
                     f"{tier1_err} (Supadata fallback not configured)"
