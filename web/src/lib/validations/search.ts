@@ -6,7 +6,16 @@ export const GuidelineHubEnum = z.enum([
   "Recovery, Nutrition & Progress",
 ]);
 
-export const FeedTabEnum = z.enum(["daily", "weekly", "top"]);
+export const FeedSortEnum = z.enum(["relevance", "hot", "top", "new", "comments"]);
+
+export const FeedTimeRangeEnum = z.enum([
+  "hour",
+  "day",
+  "week",
+  "month",
+  "year",
+  "all",
+]);
 
 export const optionalTrimmedString = (maxLength = 120) =>
   z.preprocess((val) => {
@@ -24,7 +33,8 @@ export const optionalBooleanFilter = z.preprocess((val) => {
 }, z.boolean().optional());
 
 export const FeedFilterSchema = z.object({
-  tab: FeedTabEnum.default("daily"),
+  sort: FeedSortEnum.default("new"),
+  timeRange: FeedTimeRangeEnum.default("all"),
   hub: z.preprocess(
     (val) =>
       val === "" || val === null || val === undefined || val === "all"
@@ -38,8 +48,23 @@ export const FeedFilterSchema = z.object({
   trainedOnly: z.coerce.boolean().default(false),
 });
 
-export type FeedTab = z.infer<typeof FeedTabEnum>;
+export type FeedSort = z.infer<typeof FeedSortEnum>;
+export type FeedTimeRange = z.infer<typeof FeedTimeRangeEnum>;
 export type FeedFilterInput = z.infer<typeof FeedFilterSchema>;
+
+export function parseFeedUrlParams(search: string): {
+  sort: FeedSort;
+  timeRange: FeedTimeRange;
+} {
+  const params = new URLSearchParams(search);
+  const sortResult = FeedSortEnum.safeParse(params.get("sort"));
+  const timeRangeResult = FeedTimeRangeEnum.safeParse(params.get("t"));
+
+  return {
+    sort: sortResult.success ? sortResult.data : "new",
+    timeRange: timeRangeResult.success ? timeRangeResult.data : "all",
+  };
+}
 
 export const SEARCH_QUERY_MAX_LENGTH = 300;
 

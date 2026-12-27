@@ -48,9 +48,105 @@ import {
   CreateCommentSchema,
   ToggleVoteSchema,
 } from "../src/lib/validations/mutations";
-import { HybridSearchSchema } from "../src/lib/validations/search";
+import {
+  FeedFilterSchema,
+  FeedSortEnum,
+  FeedTimeRangeEnum,
+  HybridSearchSchema,
+  parseFeedUrlParams,
+} from "../src/lib/validations/search";
 
 const VALID_UUID = "11111111-1111-4111-8111-111111111111";
+
+describe("FeedSortEnum", () => {
+  it.each(["relevance", "hot", "top", "new", "comments"])(
+    "accepts valid sort value %s",
+    (value) => {
+      expect(FeedSortEnum.safeParse(value).success).toBe(true);
+    }
+  );
+
+  it.each(["daily", "bogus", "", "trending"])(
+    "rejects invalid sort value %s",
+    (value) => {
+      expect(FeedSortEnum.safeParse(value).success).toBe(false);
+    }
+  );
+});
+
+describe("FeedTimeRangeEnum", () => {
+  it.each(["hour", "day", "week", "month", "year", "all"])(
+    "accepts valid timeRange value %s",
+    (value) => {
+      expect(FeedTimeRangeEnum.safeParse(value).success).toBe(true);
+    }
+  );
+
+  it.each(["century", "daily", "", "invalid"])(
+    "rejects invalid timeRange value %s",
+    (value) => {
+      expect(FeedTimeRangeEnum.safeParse(value).success).toBe(false);
+    }
+  );
+});
+
+describe("FeedFilterSchema", () => {
+  it("applies default sort and timeRange and strips deprecated tab key", () => {
+    const parsed = FeedFilterSchema.parse({ tab: "daily" });
+    expect(parsed.sort).toBe("new");
+    expect(parsed.timeRange).toBe("all");
+    expect(parsed).not.toHaveProperty("tab");
+  });
+
+  it("accepts valid sort and timeRange values", () => {
+    const parsed = FeedFilterSchema.parse({
+      sort: "hot",
+      timeRange: "week",
+    });
+    expect(parsed.sort).toBe("hot");
+    expect(parsed.timeRange).toBe("week");
+  });
+});
+
+describe("parseFeedUrlParams", () => {
+  it("returns defaults for empty string", () => {
+    expect(parseFeedUrlParams("")).toEqual({ sort: "new", timeRange: "all" });
+  });
+
+  it("parses valid deep link with leading question mark", () => {
+    expect(parseFeedUrlParams("?sort=hot&t=week")).toEqual({
+      sort: "hot",
+      timeRange: "week",
+    });
+  });
+
+  it("parses valid deep link without leading question mark", () => {
+    expect(parseFeedUrlParams("sort=comments&t=month")).toEqual({
+      sort: "comments",
+      timeRange: "month",
+    });
+  });
+
+  it("ignores legacy deprecated tab param", () => {
+    expect(parseFeedUrlParams("?tab=daily")).toEqual({
+      sort: "new",
+      timeRange: "all",
+    });
+  });
+
+  it("falls back to defaults for invalid and unrelated params", () => {
+    expect(
+      parseFeedUrlParams("?tab=daily&sort=bogus&t=century&trainedOnly=true")
+    ).toEqual({ sort: "new", timeRange: "all" });
+  });
+
+  it("preserves valid param when paired with invalid param", () => {
+    expect(parseFeedUrlParams("?sort=top&t=invalid")).toEqual({
+      sort: "top",
+      timeRange: "all",
+    });
+  });
+});
 
 describe("HybridSearchSchema", () => {
   it("applies defaults and strips empty form strings", () => {

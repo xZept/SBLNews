@@ -6,9 +6,11 @@ import {
   getFeedStudiesPage,
   type FeedStudiesPageResult,
 } from "@/lib/queries/studies";
+import { FeedSortEnum, FeedTimeRangeEnum } from "@/lib/validations/search";
 
 const FeedPageActionSchema = z.object({
-  tab: z.enum(["daily", "weekly", "top"]).default("daily"),
+  sort: FeedSortEnum.default("new"),
+  timeRange: FeedTimeRangeEnum.default("all"),
   hub: z
     .enum([
       "Program Design & Volume",
@@ -39,7 +41,8 @@ export async function getFeedStudiesPageAction(
   }
 
   return getFeedStudiesPage({
-    tab: parsed.data.tab,
+    sort: parsed.data.sort,
+    timeRange: parsed.data.timeRange,
     hub: parsed.data.hub ?? null,
     guidelineSlug: parsed.data.guidelineSlug ?? null,
     channelId: parsed.data.channelId ?? null,

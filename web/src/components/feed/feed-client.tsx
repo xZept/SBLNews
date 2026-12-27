@@ -13,10 +13,131 @@ import { Button } from "@/components/ui/button";
 import { getFeedStudiesPageAction } from "@/lib/actions/feed";
 import { FEED_PAGE_SIZE, paginateItems } from "@/lib/pagination";
 import { createClient } from "@/lib/supabase/client";
+import {
+  parseFeedUrlParams,
+  type FeedSort,
+  type FeedTimeRange,
+} from "@/lib/validations/search";
 import type {
   CreatorVideoSummary,
   CuratedChannel,
 } from "@/lib/queries/projections";
+
+const TIME_RANGE_DURATION_MS: Record<Exclude<FeedTimeRange, "all">, number> = {
+  hour: 3_600_000,
+  day: 86_400_000,
+  week: 7 * 86_400_000,
+  month: 30 * 86_400_000,
+  year: 365 * 86_400_000,
+};
+
+function resolveTimeRangeCutoffIso(
+  timeRange: FeedTimeRange,
+  nowMs: number = Date.now()
+): string | null {
+  if (timeRange === "all") {
+    return null;
+  }
+  return new Date(nowMs - TIME_RANGE_DURATION_MS[timeRange]).toISOString();
+}
+
+function computeFeedHotScore(
+  study: Pick<
+    CreatorVideoSummary,
+    "upvote_count" | "comment_count" | "published_at"
+  >,
+  referenceMs: number
+): number {
+  const quantizedRefMs = Math.floor(referenceMs / 3_600_000) * 3_600_000;
+  const publishedMs = new Date(study.published_at).getTime();
+  const ageHours = Number.isFinite(publishedMs)
+    ? Math.max(0, (quantizedRefMs - publishedMs) / 3_600_000)
+    : 0;
+  return (
+    ((study.upvote_count ?? 0) + 2 * (study.comment_count ?? 0) + 1) /
+    Math.pow(ageHours + 2, 1.5)
+  );
+}
+
+function parsePublishedMs(publishedAt: string): number {
+  const ms = new Date(publishedAt).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function compareIdDesc(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? 1 : -1;
+}
+
+function sortFeedStudies<T extends CreatorVideoSummary>(
+  studies: T[],
+  sort: FeedSort,
+  referenceMs: number = Date.now()
+): T[] {
+  const hotScores =
+    sort === "hot"
+      ? new Map(
+          studies.map((study) => [
+            study,
+            computeFeedHotScore(study, referenceMs),
+          ])
+        )
+      : null;
+
+  return [...studies].sort((a, b) => {
+    const aPub = parsePublishedMs(a.published_at);
+    const bPub = parsePublishedMs(b.published_at);
+    const aUp = a.upvote_count ?? 0;
+    const bUp = b.upvote_count ?? 0;
+    const aComments = a.comment_count ?? 0;
+    const bComments = b.comment_count ?? 0;
+
+    if (sort === "hot") {
+      const aHot = hotScores?.get(a) ?? 0;
+      const bHot = hotScores?.get(b) ?? 0;
+      if (bHot !== aHot) return bHot - aHot;
+      if (bPub !== aPub) return bPub - aPub;
+      if (bUp !== aUp) return bUp - aUp;
+      return compareIdDesc(a.id, b.id);
+    }
+
+    if (sort === "top") {
+      if (bUp !== aUp) return bUp - aUp;
+      if (bComments !== aComments) return bComments - aComments;
+      if (bPub !== aPub) return bPub - aPub;
+      return compareIdDesc(a.id, b.id);
+    }
+
+    if (sort === "comments") {
+      if (bComments !== aComments) return bComments - aComments;
+      if (bUp !== aUp) return bUp - aUp;
+      if (bPub !== aPub) return bPub - aPub;
+      return compareIdDesc(a.id, b.id);
+    }
+
+    if (sort === "relevance") {
+      const anchorDiff =
+        Number(Boolean(b.has_research_anchor)) -
+        Number(Boolean(a.has_research_anchor));
+      if (anchorDiff !== 0) return anchorDiff;
+      const metaDiff =
+        Number(Boolean(b.cites_meta_analysis)) -
+        Number(Boolean(a.cites_meta_analysis));
+      if (metaDiff !== 0) return metaDiff;
+      const rctDiff =
+        Number(Boolean(b.cites_human_rct)) - Number(Boolean(a.cites_human_rct));
+      if (rctDiff !== 0) return rctDiff;
+      if (bUp !== aUp) return bUp - aUp;
+      if (bPub !== aPub) return bPub - aPub;
+      return compareIdDesc(a.id, b.id);
+    }
+
+    // "new" (default)
+    if (bPub !== aPub) return bPub - aPub;
+    if (bUp !== aUp) return bUp - aUp;
+    return compareIdDesc(a.id, b.id);
+  });
+}
 
 interface FeedClientProps {
   initialStudies: CreatorVideoSummary[];
@@ -38,8 +159,10 @@ export function FeedClient({
   guidelineNameBySlug,
 }: FeedClientProps) {
   const {
-    tab,
-    setTab,
+    sort,
+    setSort,
+    timeRange,
+    setTimeRange,
     hub,
     setHub,
     guidelineSlug,
@@ -78,16 +201,34 @@ export function FeedClient({
   const isFirstServerSyncRef = React.useRef(true);
   const requestIdRef = React.useRef(0);
   const prevFilterKeyRef = React.useRef(
-    `${tab}|${hub}|${guidelineSlug}|${channelId}|${researchAnchoredOnly}|${trainedOnly}`
+    `${sort}|${timeRange}|${hub}|${guidelineSlug}|${channelId}|${researchAnchoredOnly}|${trainedOnly}`
   );
 
   React.useEffect(() => {
-    const nextFilterKey = `${tab}|${hub}|${guidelineSlug}|${channelId}|${researchAnchoredOnly}|${trainedOnly}`;
+    const parsed = parseFeedUrlParams(window.location.search);
+    if (parsed.sort !== "new") {
+      setSort(parsed.sort);
+    }
+    if (parsed.timeRange !== "all") {
+      setTimeRange(parsed.timeRange);
+    }
+  }, [setSort, setTimeRange]);
+
+  React.useEffect(() => {
+    const nextFilterKey = `${sort}|${timeRange}|${hub}|${guidelineSlug}|${channelId}|${researchAnchoredOnly}|${trainedOnly}`;
     if (prevFilterKeyRef.current !== nextFilterKey) {
       prevFilterKeyRef.current = nextFilterKey;
       setCurrentPage(1);
     }
-  }, [tab, hub, guidelineSlug, channelId, researchAnchoredOnly, trainedOnly]);
+  }, [
+    sort,
+    timeRange,
+    hub,
+    guidelineSlug,
+    channelId,
+    researchAnchoredOnly,
+    trainedOnly,
+  ]);
 
   React.useEffect(() => {
     if (!isServerPaginated) {
@@ -95,7 +236,8 @@ export function FeedClient({
     }
 
     const isDefaultState =
-      tab === "daily" &&
+      sort === "new" &&
+      timeRange === "all" &&
       hub === "all" &&
       guidelineSlug === "all" &&
       channelId === "all" &&
@@ -115,7 +257,8 @@ export function FeedClient({
     setFetchError(null);
 
     getFeedStudiesPageAction({
-      tab,
+      sort,
+      timeRange,
       hub: hub === "all" ? null : hub,
       guidelineSlug: guidelineSlug === "all" ? null : guidelineSlug,
       channelId: channelId === "all" ? null : channelId,
@@ -141,7 +284,8 @@ export function FeedClient({
       });
   }, [
     isServerPaginated,
-    tab,
+    sort,
+    timeRange,
     hub,
     guidelineSlug,
     channelId,
@@ -175,9 +319,10 @@ export function FeedClient({
 
   const filteredAndSorted = React.useMemo(() => {
     const nowMs = Date.now();
-    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const cutoffIso = resolveTimeRangeCutoffIso(timeRange, nowMs);
+    const cutoffMs = cutoffIso ? Date.parse(cutoffIso) : null;
 
-    let items = initialStudies.filter((study) => {
+    const items = initialStudies.filter((study) => {
       if (hub !== "all" && study.primary_hub !== hub) {
         return false;
       }
@@ -196,42 +341,20 @@ export function FeedClient({
       if (trainedOnly && !study.is_trained_population) {
         return false;
       }
-      if (tab === "weekly") {
+      if (cutoffMs !== null) {
         const publishedMs = Date.parse(study.published_at);
-        if (!Number.isNaN(publishedMs) && nowMs - publishedMs > sevenDaysMs) {
+        if (!Number.isNaN(publishedMs) && publishedMs < cutoffMs) {
           return false;
         }
       }
       return true;
     });
 
-    items = [...items].sort((a, b) => {
-      if (tab === "daily") {
-        if (a.published_at !== b.published_at) {
-          return b.published_at.localeCompare(a.published_at);
-        }
-        return b.upvote_count - a.upvote_count;
-      }
-      if (tab === "weekly") {
-        if (a.upvote_count !== b.upvote_count) {
-          return b.upvote_count - a.upvote_count;
-        }
-        return b.published_at.localeCompare(a.published_at);
-      }
-      // "top"
-      if (a.upvote_count !== b.upvote_count) {
-        return b.upvote_count - a.upvote_count;
-      }
-      if (a.comment_count !== b.comment_count) {
-        return b.comment_count - a.comment_count;
-      }
-      return b.published_at.localeCompare(a.published_at);
-    });
-
-    return items;
+    return sortFeedStudies(items, sort, nowMs);
   }, [
     initialStudies,
-    tab,
+    sort,
+    timeRange,
     hub,
     guidelineSlug,
     channelId,
@@ -277,8 +400,10 @@ export function FeedClient({
     <div className="min-w-0">
       <FilterBar
         mode="filters-only"
-        tab={tab}
-        onTabChange={setTab}
+        sort={sort}
+        onSortChange={setSort}
+        timeRange={timeRange}
+        onTimeRangeChange={setTimeRange}
         hub={hub}
         onHubChange={setHub}
         guidelineSlug={guidelineSlug}
@@ -315,7 +440,7 @@ export function FeedClient({
             No matching creator videos found
           </h2>
           <p className="mx-auto mt-2 max-w-[65ch] text-sm text-muted">
-            No published creator videos matched your current tab and filter
+            No published creator videos matched your current sort and filter
             combination.
           </p>
           <Button

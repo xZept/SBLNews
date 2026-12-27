@@ -15,7 +15,6 @@ import {
 } from "@/components/search/ask-ai-oauth-prompt";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type {
   CuratedChannel,
   GuidelineHubType,
@@ -25,7 +24,24 @@ import {
   AI_QUERY_MAX_LENGTH,
   AI_QUERY_MIN_LENGTH,
 } from "@/lib/validations/ai-search";
-import type { FeedTab } from "@/lib/validations/search";
+import type { FeedSort, FeedTimeRange } from "@/lib/validations/search";
+
+const FEED_SORT_OPTIONS: { value: FeedSort; label: string }[] = [
+  { value: "relevance", label: "Relevance" },
+  { value: "hot", label: "Hot" },
+  { value: "top", label: "Top" },
+  { value: "new", label: "New" },
+  { value: "comments", label: "Comment Count" },
+];
+
+const FEED_TIME_RANGE_OPTIONS: { value: FeedTimeRange; label: string }[] = [
+  { value: "hour", label: "Past Hour" },
+  { value: "day", label: "Past 24 Hours" },
+  { value: "week", label: "Past Week" },
+  { value: "month", label: "Past Month" },
+  { value: "year", label: "Past Year" },
+  { value: "all", label: "All Time" },
+];
 
 const HUB_FILTER_PILLS: { value: GuidelineHubType | "all"; label: string }[] = [
   { value: "all", label: "All Hubs" },
@@ -44,8 +60,10 @@ export type FilterBarMode = "full" | "search-only" | "filters-only";
 
 export interface FilterBarProps {
   mode?: FilterBarMode;
-  tab?: FeedTab;
-  onTabChange?: (tab: FeedTab) => void;
+  sort?: FeedSort;
+  onSortChange?: (sort: FeedSort) => void;
+  timeRange?: FeedTimeRange;
+  onTimeRangeChange?: (timeRange: FeedTimeRange) => void;
   hub?: GuidelineHubType | "all";
   onHubChange?: (hub: GuidelineHubType | "all") => void;
   guidelineSlug?: string | "all";
@@ -90,8 +108,10 @@ function appendCreatorVideoSearchParams(
 
 export function FilterBar({
   mode = "full",
-  tab,
-  onTabChange,
+  sort,
+  onSortChange,
+  timeRange,
+  onTimeRangeChange,
   hub,
   onHubChange,
   guidelineSlug,
@@ -110,8 +130,10 @@ export function FilterBar({
   const { profile, loading: authLoading } = useAccountProfile();
   const filterCtx = useFeedFilter();
 
-  const activeTab = tab ?? filterCtx.tab;
-  const handleTabChange = onTabChange ?? filterCtx.setTab;
+  const activeSort = sort ?? filterCtx.sort;
+  const handleSortChange = onSortChange ?? filterCtx.setSort;
+  const activeTimeRange = timeRange ?? filterCtx.timeRange;
+  const handleTimeRangeChange = onTimeRangeChange ?? filterCtx.setTimeRange;
   const activeHub = hub ?? filterCtx.hub;
   const handleHubChange = onHubChange ?? filterCtx.setHub;
   const activeGuidelineSlug = guidelineSlug ?? filterCtx.guidelineSlug;
@@ -141,6 +163,7 @@ export function FilterBar({
   const setSearchQuery = filterCtx.setSearchQuery;
   const hasActiveFilters =
     filterCtx.hasActiveFilters ||
+    activeTimeRange !== "all" ||
     activeHub !== "all" ||
     activeGuidelineSlug !== "all" ||
     activeChannelId !== "all" ||
@@ -150,7 +173,8 @@ export function FilterBar({
 
   function handleClearFilters() {
     filterCtx.resetFilters();
-    onTabChange?.("daily");
+    onSortChange?.("new");
+    onTimeRangeChange?.("all");
     onHubChange?.("all");
     onGuidelineSlugChange?.("all");
     onChannelIdChange?.("all");
@@ -327,16 +351,49 @@ export function FilterBar({
         <>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2.5">
-              <Tabs
-                value={activeTab}
-                onValueChange={(value) => handleTabChange(value as FeedTab)}
-              >
-                <TabsList>
-                  <TabsTrigger value="daily">Daily</TabsTrigger>
-                  <TabsTrigger value="weekly">Weekly</TabsTrigger>
-                  <TabsTrigger value="top">Top</TabsTrigger>
-                </TabsList>
-              </Tabs>
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="feed-sort"
+                  className="shrink-0 font-mono text-[11px] font-bold uppercase text-muted"
+                >
+                  Sort
+                </label>
+                <select
+                  id="feed-sort"
+                  value={activeSort}
+                  onChange={(e) => handleSortChange(e.target.value as FeedSort)}
+                  className="min-w-0 rounded-sm border-[1.5px] border-border bg-canvas px-2.5 py-1.5 font-mono text-xs font-semibold text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
+                >
+                  {FEED_SORT_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="feed-time-range"
+                  className="shrink-0 font-mono text-[11px] font-bold uppercase text-muted"
+                >
+                  Time
+                </label>
+                <select
+                  id="feed-time-range"
+                  value={activeTimeRange}
+                  onChange={(e) =>
+                    handleTimeRangeChange(e.target.value as FeedTimeRange)
+                  }
+                  className="min-w-0 rounded-sm border-[1.5px] border-border bg-canvas px-2.5 py-1.5 font-mono text-xs font-semibold text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
+                >
+                  {FEED_TIME_RANGE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <button
                 type="button"

@@ -32,7 +32,10 @@ vi.mock("../src/components/layout/account-profile-provider", () => ({
   }),
 }));
 
-import { FeedFilterProvider } from "../src/components/feed/feed-filter-context";
+import {
+  FeedFilterProvider,
+  useFeedFilter,
+} from "../src/components/feed/feed-filter-context";
 import { FilterBar } from "../src/components/feed/filter-bar";
 import {
   buildAskAiReturnPath,
@@ -42,8 +45,10 @@ import {
 function renderFilterBar(overrides?: Partial<React.ComponentProps<typeof FilterBar>>) {
   return renderToStaticMarkup(
     React.createElement(FilterBar, {
-      tab: "daily",
-      onTabChange: () => {},
+      sort: "new",
+      onSortChange: () => {},
+      timeRange: "all",
+      onTimeRangeChange: () => {},
       hub: "all",
       onHubChange: () => {},
       guidelineSlug: "all",
@@ -91,20 +96,61 @@ describe("FilterBar relocated Search & Ask AI split row", () => {
     expect(html).toContain("ASK AI");
   });
 
-  it("places the search split row at the top before Daily/Weekly/Top + Research Anchored + Trained Focus + training hub in full mode", () => {
+  it("places the search split row at the top before sort/time selects + Research Anchored + Trained Focus + training hub in full mode", () => {
     const html = renderFilterBar();
     const splitRowIdx = html.indexOf("sm:grid-cols-4");
+    const sortIdx = html.indexOf('id="feed-sort"');
+    const timeRangeIdx = html.indexOf('id="feed-time-range"');
     const researchAnchoredIdx = html.indexOf("Research Anchored");
     const trainedIdx = html.indexOf("Trained Focus");
     const hubGroupIdx = html.indexOf('aria-label="Filter by training hub"');
 
     expect(splitRowIdx).toBeGreaterThan(-1);
-    expect(researchAnchoredIdx).toBeGreaterThan(splitRowIdx);
+    expect(sortIdx).toBeGreaterThan(splitRowIdx);
+    expect(timeRangeIdx).toBeGreaterThan(sortIdx);
+    expect(researchAnchoredIdx).toBeGreaterThan(timeRangeIdx);
     expect(trainedIdx).toBeGreaterThan(researchAnchoredIdx);
     expect(hubGroupIdx).toBeGreaterThan(trainedIdx);
 
     const inlineRowSlice = html.slice(researchAnchoredIdx, hubGroupIdx);
     expect(inlineRowSlice).not.toContain("Ask AI");
+  });
+
+  it("renders sort and time range selects with all options and removes legacy Daily/Weekly/Top Radix tab triggers", () => {
+    const html = renderFilterBar();
+
+    const sortSelectMatch = html.match(
+      /<select[^>]*id="feed-sort"[^>]*>([\s\S]*?)<\/select>/
+    );
+    expect(sortSelectMatch).not.toBeNull();
+    const sortSelectHtml = sortSelectMatch![1];
+    expect(sortSelectHtml).toContain('<option value="relevance">Relevance</option>');
+    expect(sortSelectHtml).toContain('<option value="hot">Hot</option>');
+    expect(sortSelectHtml).toContain('<option value="top">Top</option>');
+    expect(sortSelectHtml).toContain('<option value="new" selected="">New</option>');
+    expect(sortSelectHtml).toContain('<option value="comments">Comment Count</option>');
+
+    const timeSelectMatch = html.match(
+      /<select[^>]*id="feed-time-range"[^>]*>([\s\S]*?)<\/select>/
+    );
+    expect(timeSelectMatch).not.toBeNull();
+    const timeSelectHtml = timeSelectMatch![1];
+    expect(timeSelectHtml).toContain('<option value="hour">Past Hour</option>');
+    expect(timeSelectHtml).toContain('<option value="day">Past 24 Hours</option>');
+    expect(timeSelectHtml).toContain('<option value="week">Past Week</option>');
+    expect(timeSelectHtml).toContain('<option value="month">Past Month</option>');
+    expect(timeSelectHtml).toContain('<option value="year">Past Year</option>');
+    expect(timeSelectHtml).toContain('<option value="all" selected="">All Time</option>');
+
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('role="tab"');
+    expect(html).not.toContain(">Daily<");
+    expect(html).not.toContain(">Weekly<");
+    expect(html).not.toMatch(/<button[^>]*>Top<\/button>/);
+
+    // Trained Focus and Research Anchored toggles remain preserved (FR-005)
+    expect(html).toContain("Research Anchored");
+    expect(html).toContain("Trained Focus");
   });
 
   it("serializes standard search vs Ask AI return paths with hub, guidelineSlug, channelId, researchAnchoredOnly, and trainedOnly", () => {
@@ -244,9 +290,12 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     expect(html).toContain('aria-label="Feed filters"');
     expect(html).toContain("QUEST BOARD");
     expect(html).toContain("7 videos");
-    expect(html).toContain("Daily");
-    expect(html).toContain("Weekly");
-    expect(html).toContain("Top");
+    expect(html).toContain('id="feed-sort"');
+    expect(html).toContain('id="feed-time-range"');
+    expect(html).not.toContain('role="tab"');
+    expect(html).not.toContain(">Daily<");
+    expect(html).not.toContain(">Weekly<");
+    expect(html).not.toMatch(/<button[^>]*>Top<\/button>/);
     expect(html).toContain("Research Anchored");
     expect(html).toContain("Trained Focus");
     expect(html).toContain('aria-label="Filter by training hub"');
@@ -262,7 +311,8 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
       React.createElement(
         FeedFilterProvider,
         {
-          initialTab: "weekly",
+          initialSort: "top",
+          initialTimeRange: "week",
           initialHub: "Program Design & Volume",
           initialGuidelineSlug: "weekly-set-volume",
           initialChannelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
@@ -275,6 +325,8 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     );
 
     expect(filtersHtml).toContain("42 videos");
+    expect(filtersHtml).toContain('<option value="top" selected="">Top</option>');
+    expect(filtersHtml).toContain('<option value="week" selected="">Past Week</option>');
     expect(filtersHtml).toContain("✓ Research Anchored");
     expect(filtersHtml).toContain("✓ Trained Focus");
     expect(filtersHtml).toMatch(
@@ -285,7 +337,8 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
       React.createElement(
         FeedFilterProvider,
         {
-          initialTab: "weekly",
+          initialSort: "top",
+          initialTimeRange: "week",
           initialHub: "Program Design & Volume",
           initialGuidelineSlug: "weekly-set-volume",
           initialChannelId: "UC68TLK0mAEzUyHx5x5k-S1Q",
@@ -300,6 +353,54 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     expect(searchHtml).toContain('id="feed-search-q"');
     expect(searchHtml).toContain("<span>SEARCH</span>");
     expect(searchHtml).toContain("<span>ASK AI</span>");
+  });
+
+  it("defaults FeedFilterProvider to sort='new' and timeRange='all', flags non-all timeRange as active, and resets both", () => {
+    let defaultCtx: ReturnType<typeof useFeedFilter> | null = null;
+    let timeFilteredCtx: ReturnType<typeof useFeedFilter> | null = null;
+
+    function Probe({ onValue }: { onValue: (ctx: ReturnType<typeof useFeedFilter>) => void }) {
+      onValue(useFeedFilter());
+      return null;
+    }
+
+    renderToStaticMarkup(
+      React.createElement(
+        FeedFilterProvider,
+        null,
+        React.createElement(Probe, { onValue: (ctx) => { defaultCtx = ctx; } })
+      )
+    );
+
+    expect(defaultCtx).not.toBeNull();
+    expect(defaultCtx!.sort).toBe("new");
+    expect(defaultCtx!.timeRange).toBe("all");
+    expect(defaultCtx!.hasActiveFilters).toBe(false);
+
+    renderToStaticMarkup(
+      React.createElement(
+        FeedFilterProvider,
+        { initialTimeRange: "week" },
+        React.createElement(Probe, { onValue: (ctx) => { timeFilteredCtx = ctx; } })
+      )
+    );
+
+    expect(timeFilteredCtx).not.toBeNull();
+    expect(timeFilteredCtx!.timeRange).toBe("week");
+    expect(timeFilteredCtx!.hasActiveFilters).toBe(true);
+
+    const ctxSrc = fs.readFileSync(
+      path.resolve(__dirname, "../src/components/feed/feed-filter-context.tsx"),
+      "utf8"
+    );
+    const resetBlockMatch = ctxSrc.match(
+      /const resetFilters = React\.useCallback\(\(\) => \{([\s\S]*?)\}, \[\]\);/
+    );
+    expect(resetBlockMatch).not.toBeNull();
+    expect(resetBlockMatch![1]).toContain('setSort("new")');
+    expect(resetBlockMatch![1]).toContain('setTimeRange("all")');
+    expect(ctxSrc).not.toContain("initialTab");
+    expect(ctxSrc).not.toContain("setTab");
   });
 
   it("falls back safely to default filter context values outside FeedFilterProvider", () => {
@@ -360,6 +461,8 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
 
   it("shows Clear filters button ONLY when filters are active", () => {
     const inactiveHtml = renderFilterBar({
+      sort: "new",
+      timeRange: "all",
       hub: "all",
       guidelineSlug: "all",
       channelId: "all",
@@ -367,6 +470,9 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
       trainedOnly: false,
     });
     expect(inactiveHtml).not.toContain("Clear filters");
+
+    const activeTimeRangeHtml = renderFilterBar({ timeRange: "week" });
+    expect(activeTimeRangeHtml).toContain("Clear filters");
 
     const activeHubHtml = renderFilterBar({ hub: "Program Design & Volume" });
     expect(activeHubHtml).toContain("Clear filters");

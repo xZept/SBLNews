@@ -109,8 +109,7 @@ export function ManualVideoSubmissionForm() {
               <div className="space-y-1">
                 <p className="font-semibold">{result.message}</p>
                 <p>
-                  Creator: {result.creatorName} • Credits used this month:{" "}
-                  {result.creditsUsedThisMonth} •{" "}
+                  Creator: {result.creatorName} •{" "}
                   <Link
                     href={`/study/${result.studyId}`}
                     className="inline-flex items-center gap-1 underline"
@@ -136,7 +135,7 @@ export function ManualVideoSubmissionForm() {
                   {result.error === "NO_NATIVE_CAPTIONS" &&
                     "No Transcript Available"}
                   {result.error === "QUOTA_DEFERRED" &&
-                    "Monthly Transcript Budget Reached"}
+                    "Ingestion Temporarily Deferred"}
                   {result.error === "DUPLICATE_VIDEO" && "Duplicate Video"}
                   {result.error !== "NO_NATIVE_CAPTIONS" &&
                     result.error !== "QUOTA_DEFERRED" &&

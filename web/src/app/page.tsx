@@ -15,7 +15,12 @@ export const revalidate = 3600;
 
 export default async function HomePage() {
   const [feedPage, channels, guidelines, topUsers] = await Promise.all([
-    getFeedStudiesPage({ tab: "daily", page: 1, pageSize: FEED_PAGE_SIZE }),
+    getFeedStudiesPage({
+      sort: "new",
+      timeRange: "all",
+      page: 1,
+      pageSize: FEED_PAGE_SIZE,
+    }),
     fetchCuratedChannels(),
     getLivingGuidelines(),
     getTopAuraUsers(10),

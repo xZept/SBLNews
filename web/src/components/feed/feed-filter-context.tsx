@@ -6,7 +6,7 @@ import type {
   Guideline,
   GuidelineHubType,
 } from "@/lib/queries/projections";
-import type { FeedTab } from "@/lib/validations/search";
+import type { FeedSort, FeedTimeRange } from "@/lib/validations/search";
 
 export type GuidelineFilterOption = Pick<
   Guideline,
@@ -14,8 +14,10 @@ export type GuidelineFilterOption = Pick<
 >;
 
 export interface FeedFilterContextValue {
-  tab: FeedTab;
-  setTab: React.Dispatch<React.SetStateAction<FeedTab>>;
+  sort: FeedSort;
+  setSort: React.Dispatch<React.SetStateAction<FeedSort>>;
+  timeRange: FeedTimeRange;
+  setTimeRange: React.Dispatch<React.SetStateAction<FeedTimeRange>>;
   hub: GuidelineHubType | "all";
   setHub: React.Dispatch<React.SetStateAction<GuidelineHubType | "all">>;
   guidelineSlug: string | "all";
@@ -39,8 +41,10 @@ export interface FeedFilterContextValue {
 const noop = () => {};
 
 const FALLBACK_FEED_FILTER_CONTEXT: FeedFilterContextValue = {
-  tab: "daily",
-  setTab: noop,
+  sort: "new",
+  setSort: noop,
+  timeRange: "all",
+  setTimeRange: noop,
   hub: "all",
   setHub: noop,
   guidelineSlug: "all",
@@ -67,7 +71,8 @@ const FeedFilterContext = React.createContext<FeedFilterContextValue | null>(
 
 export interface FeedFilterProviderProps {
   children?: React.ReactNode;
-  initialTab?: FeedTab;
+  initialSort?: FeedSort;
+  initialTimeRange?: FeedTimeRange;
   initialHub?: GuidelineHubType | "all";
   initialGuidelineSlug?: string | "all";
   initialChannelId?: string | "all";
@@ -85,7 +90,8 @@ export interface FeedFilterProviderProps {
  */
 export function FeedFilterProvider({
   children,
-  initialTab = "daily",
+  initialSort = "new",
+  initialTimeRange = "all",
   initialHub = "all",
   initialGuidelineSlug = "all",
   initialChannelId = "all",
@@ -96,7 +102,9 @@ export function FeedFilterProvider({
   initialChannels = [],
   initialGuidelines = [],
 }: FeedFilterProviderProps) {
-  const [tab, setTab] = React.useState<FeedTab>(initialTab);
+  const [sort, setSort] = React.useState<FeedSort>(initialSort);
+  const [timeRange, setTimeRange] =
+    React.useState<FeedTimeRange>(initialTimeRange);
   const [hub, setHub] = React.useState<GuidelineHubType | "all">(initialHub);
   const [guidelineSlug, setGuidelineSlug] = React.useState<string | "all">(
     initialGuidelineSlug
@@ -114,6 +122,7 @@ export function FeedFilterProvider({
     React.useState<number>(initialTotalCount);
 
   const hasActiveFilters =
+    timeRange !== "all" ||
     hub !== "all" ||
     guidelineSlug !== "all" ||
     channelId !== "all" ||
@@ -122,7 +131,8 @@ export function FeedFilterProvider({
     searchQuery.trim().length > 0;
 
   const resetFilters = React.useCallback(() => {
-    setTab("daily");
+    setSort("new");
+    setTimeRange("all");
     setHub("all");
     setGuidelineSlug("all");
     setChannelId("all");
@@ -133,8 +143,10 @@ export function FeedFilterProvider({
 
   const value = React.useMemo<FeedFilterContextValue>(
     () => ({
-      tab,
-      setTab,
+      sort,
+      setSort,
+      timeRange,
+      setTimeRange,
       hub,
       setHub,
       guidelineSlug,
@@ -155,7 +167,8 @@ export function FeedFilterProvider({
       guidelines: initialGuidelines,
     }),
     [
-      tab,
+      sort,
+      timeRange,
       hub,
       guidelineSlug,
       channelId,

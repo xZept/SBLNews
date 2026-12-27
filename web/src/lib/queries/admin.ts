@@ -9,28 +9,8 @@ import {
   type GuidelineHubType,
   type ResearchAnchor,
   type StudySummary,
-  type VideoIngestionLedgerItem,
   type VideoIngestionSourceType,
 } from "@/lib/queries/projections";
-
-const DEFAULT_MONTHLY_CAPTION_CAP = 95;
-const MAX_MONTHLY_CAPTION_CAP = 99;
-
-const VIDEO_INGESTION_LEDGER_COLUMNS = `
-  id,
-  youtube_video_id,
-  billing_month,
-  source,
-  status,
-  credits_charged,
-  video_url,
-  video_title,
-  detail_message,
-  study_id,
-  submitted_by,
-  attempted_at,
-  updated_at
-` as const;
 
 export interface PendingStudyItem extends StudySummary {
   extracted_claims: ExtractedClaim[];
@@ -86,28 +66,6 @@ export interface PendingReviewQueue {
   totalPages: number;
   pendingAlerts: PendingDriftAlertItem[];
   recentPublishedStudies: StudyOptionItem[];
-}
-
-export interface MonthlyCaptionCreditUsage {
-  billingMonth: string;
-  usedThisMonth: number;
-  cap: number;
-  recentAttempts: VideoIngestionLedgerItem[];
-}
-
-function getCurrentUtcBillingMonth(): string {
-  return new Date().toISOString().slice(0, 7);
-}
-
-function resolveMonthlyCaptionCap(): number {
-  const parsed = Number.parseInt(
-    process.env.SUPADATA_MONTHLY_CREDIT_CAP ?? "",
-    10
-  );
-  if (Number.isNaN(parsed) || parsed < 1) {
-    return DEFAULT_MONTHLY_CAPTION_CAP;
-  }
-  return Math.min(parsed, MAX_MONTHLY_CAPTION_CAP);
 }
 
 function normalizeStringArray(raw: unknown): string[] {
@@ -321,58 +279,6 @@ export async function getPendingReviewQueue(
     totalPages,
     pendingAlerts,
     recentPublishedStudies: (publishedRes.data ?? []) as StudyOptionItem[],
-  };
-}
-
-/**
- * Queries `public.video_ingestion_ledger` for the current UTC `YYYY-MM` billing
- * month to report native-caption credit consumption against the `< 100` monthly
- * cap along with recent ingestion attempts. Enforces server-side admin RBAC.
- */
-export async function fetchMonthlyCaptionCreditUsage(): Promise<MonthlyCaptionCreditUsage> {
-  const { supabase } = await assertAdmin();
-  const billingMonth = getCurrentUtcBillingMonth();
-  const cap = resolveMonthlyCaptionCap();
-
-  const [creditsRes, attemptsRes] = await Promise.all([
-    supabase
-      .from("video_ingestion_ledger")
-      .select("credits_charged")
-      .eq("billing_month", billingMonth),
-    supabase
-      .from("video_ingestion_ledger")
-      .select(VIDEO_INGESTION_LEDGER_COLUMNS)
-      .eq("billing_month", billingMonth)
-      .order("attempted_at", { ascending: false })
-      .limit(25),
-  ]);
-
-  if (creditsRes.error) {
-    console.error(
-      "Error fetching monthly caption credit usage:",
-      creditsRes.error.message
-    );
-  }
-  if (attemptsRes.error) {
-    console.error(
-      "Error fetching recent caption ingestion attempts:",
-      attemptsRes.error.message
-    );
-  }
-
-  const usedThisMonth = (
-    (creditsRes.data ?? []) as Array<{ credits_charged?: unknown }>
-  ).reduce((sum, row) => {
-    const charge =
-      typeof row.credits_charged === "number" ? row.credits_charged : 0;
-    return sum + charge;
-  }, 0);
-
-  return {
-    billingMonth,
-    usedThisMonth,
-    cap,
-    recentAttempts: (attemptsRes.data ?? []) as VideoIngestionLedgerItem[],
   };
 }
 

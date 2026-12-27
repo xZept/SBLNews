@@ -15,7 +15,13 @@ import {
   type StudyDetail,
   type StudySummary,
 } from "@/lib/queries/projections";
-import { SEARCH_QUERY_MAX_LENGTH, type FeedTab } from "@/lib/validations/search";
+import {
+  FeedSortEnum,
+  FeedTimeRangeEnum,
+  SEARCH_QUERY_MAX_LENGTH,
+  type FeedSort,
+  type FeedTimeRange,
+} from "@/lib/validations/search";
 import { FEED_PAGE_SIZE, clampPageNumber } from "@/lib/pagination";
 import {
   GEMINI_EMBEDDING_MODEL,
@@ -162,8 +168,145 @@ function normalizeStringArray(raw: unknown): string[] {
   return raw.filter((item): item is string => typeof item === "string");
 }
 
+const HOT_CANDIDATE_LIMIT = 500;
+
+const TIME_RANGE_DURATION_MS: Record<Exclude<FeedTimeRange, "all">, number> = {
+  hour: 3_600_000,
+  day: 86_400_000,
+  week: 7 * 86_400_000,
+  month: 30 * 86_400_000,
+  year: 365 * 86_400_000,
+};
+
+/**
+ * Resolves a feed time-range token into an ISO-8601 UTC cutoff timestamp,
+ * or null when no lower bound should be applied ("all").
+ */
+export function resolveTimeRangeCutoffIso(
+  timeRange: FeedTimeRange,
+  nowMs: number = Date.now()
+): string | null {
+  if (timeRange === "all") {
+    return null;
+  }
+  return new Date(nowMs - TIME_RANGE_DURATION_MS[timeRange]).toISOString();
+}
+
+/**
+ * Computes a deterministic time-decayed engagement score for "hot" feed sorting.
+ * Quantizes referenceMs to the start of the current UTC hour so scores remain stable
+ * across cache hits and repeated requests within the same hour.
+ */
+export function computeFeedHotScore(
+  study: Pick<StudySummary, "upvote_count" | "comment_count" | "published_at">,
+  referenceMs: number
+): number {
+  const quantizedRefMs = Math.floor(referenceMs / 3_600_000) * 3_600_000;
+  const publishedMs = new Date(study.published_at).getTime();
+  const ageHours = Number.isFinite(publishedMs)
+    ? Math.max(0, (quantizedRefMs - publishedMs) / 3_600_000)
+    : 0;
+  return (
+    ((study.upvote_count ?? 0) + 2 * (study.comment_count ?? 0) + 1) /
+    Math.pow(ageHours + 2, 1.5)
+  );
+}
+
+type FeedSortableStudy = Pick<
+  StudySummary,
+  | "id"
+  | "published_at"
+  | "upvote_count"
+  | "comment_count"
+  | "has_research_anchor"
+  | "cites_meta_analysis"
+  | "cites_human_rct"
+>;
+
+function parsePublishedMs(publishedAt: string): number {
+  const ms = new Date(publishedAt).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function compareIdDesc(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? 1 : -1;
+}
+
+/**
+ * Deterministically sorts a copy of feed studies according to the requested FeedSort mode.
+ * Never mutates the input array.
+ */
+export function sortFeedStudies<T extends FeedSortableStudy>(
+  studies: T[],
+  sort: FeedSort,
+  referenceMs: number = Date.now()
+): T[] {
+  const hotScores =
+    sort === "hot"
+      ? new Map(
+          studies.map((study) => [study, computeFeedHotScore(study, referenceMs)])
+        )
+      : null;
+
+  return [...studies].sort((a, b) => {
+    const aPub = parsePublishedMs(a.published_at);
+    const bPub = parsePublishedMs(b.published_at);
+    const aUp = a.upvote_count ?? 0;
+    const bUp = b.upvote_count ?? 0;
+    const aComments = a.comment_count ?? 0;
+    const bComments = b.comment_count ?? 0;
+
+    if (sort === "hot") {
+      const aHot = hotScores?.get(a) ?? 0;
+      const bHot = hotScores?.get(b) ?? 0;
+      if (bHot !== aHot) return bHot - aHot;
+      if (bPub !== aPub) return bPub - aPub;
+      if (bUp !== aUp) return bUp - aUp;
+      return compareIdDesc(a.id, b.id);
+    }
+
+    if (sort === "top") {
+      if (bUp !== aUp) return bUp - aUp;
+      if (bComments !== aComments) return bComments - aComments;
+      if (bPub !== aPub) return bPub - aPub;
+      return compareIdDesc(a.id, b.id);
+    }
+
+    if (sort === "comments") {
+      if (bComments !== aComments) return bComments - aComments;
+      if (bUp !== aUp) return bUp - aUp;
+      if (bPub !== aPub) return bPub - aPub;
+      return compareIdDesc(a.id, b.id);
+    }
+
+    if (sort === "relevance") {
+      const anchorDiff =
+        Number(Boolean(b.has_research_anchor)) -
+        Number(Boolean(a.has_research_anchor));
+      if (anchorDiff !== 0) return anchorDiff;
+      const metaDiff =
+        Number(Boolean(b.cites_meta_analysis)) -
+        Number(Boolean(a.cites_meta_analysis));
+      if (metaDiff !== 0) return metaDiff;
+      const rctDiff =
+        Number(Boolean(b.cites_human_rct)) - Number(Boolean(a.cites_human_rct));
+      if (rctDiff !== 0) return rctDiff;
+      if (bUp !== aUp) return bUp - aUp;
+      if (bPub !== aPub) return bPub - aPub;
+      return compareIdDesc(a.id, b.id);
+    }
+
+    // "new" (default)
+    if (bPub !== aPub) return bPub - aPub;
+    if (bUp !== aUp) return bUp - aUp;
+    return compareIdDesc(a.id, b.id);
+  });
+}
+
 export interface FeedStudiesPageParams {
-  tab?: FeedTab;
+  sort?: FeedSort;
+  timeRange?: FeedTimeRange;
   page?: number | string;
   pageSize?: number;
   hub?: GuidelineHubType | null;
@@ -180,9 +323,43 @@ export interface FeedStudiesPageResult {
   totalPages: number;
 }
 
+function applyFeedSortOrder<
+  T extends {
+    order: (column: string, options: { ascending: boolean }) => T;
+  },
+>(query: T, sort: Exclude<FeedSort, "hot">): T {
+  if (sort === "top") {
+    return query
+      .order("upvote_count", { ascending: false })
+      .order("comment_count", { ascending: false })
+      .order("published_at", { ascending: false })
+      .order("id", { ascending: false });
+  }
+  if (sort === "comments") {
+    return query
+      .order("comment_count", { ascending: false })
+      .order("upvote_count", { ascending: false })
+      .order("published_at", { ascending: false })
+      .order("id", { ascending: false });
+  }
+  if (sort === "relevance") {
+    return query
+      .order("has_research_anchor", { ascending: false })
+      .order("cites_meta_analysis", { ascending: false })
+      .order("cites_human_rct", { ascending: false })
+      .order("upvote_count", { ascending: false })
+      .order("published_at", { ascending: false })
+      .order("id", { ascending: false });
+  }
+  return query
+    .order("published_at", { ascending: false })
+    .order("upvote_count", { ascending: false })
+    .order("id", { ascending: false });
+}
+
 /**
  * Fetches a paginated slice of published creator videos for the main feed (/)
- * along with the exact matching total count across the entire database.
+ * along with the exact matching total count in a single PostgREST request.
  * Uses the cookie-free public Supabase client and strictly projects
  * STUDY_SUMMARY_COLUMNS.
  */
@@ -196,8 +373,13 @@ export async function getFeedStudiesPage(
     return { items: [], totalCount: 0, currentPage: 1, totalPages: 1 };
   }
 
-  const tab: FeedTab =
-    params.tab === "weekly" || params.tab === "top" ? params.tab : "daily";
+  const parsedSort = FeedSortEnum.safeParse(params.sort);
+  const sort: FeedSort = parsedSort.success ? parsedSort.data : "new";
+  const parsedTimeRange = FeedTimeRangeEnum.safeParse(params.timeRange);
+  const timeRange: FeedTimeRange = parsedTimeRange.success
+    ? parsedTimeRange.data
+    : "all";
+
   const pageSize =
     typeof params.pageSize === "number" &&
     Number.isFinite(params.pageSize) &&
@@ -205,42 +387,86 @@ export async function getFeedStudiesPage(
       ? Math.min(50, Math.trunc(params.pageSize))
       : FEED_PAGE_SIZE;
 
+  const rawPage = Number(params.page ?? 1);
+  const requestedPage =
+    Number.isFinite(rawPage) && Math.trunc(rawPage) >= 1
+      ? Math.trunc(rawPage)
+      : 1;
+
+  const nowMs = Date.now();
+  const cutoffIso = resolveTimeRangeCutoffIso(timeRange, nowMs);
   const supabase = createPublicClient();
-  const sevenDaysAgoIso =
-    tab === "weekly"
-      ? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
-      : null;
 
-  let countQuery = supabase
-    .from("studies")
-    .select("id", { head: true, count: "exact" })
-    .eq("publication_status", "published");
+  const createBaseStudiesQuery = (withCount: boolean) => {
+    let query = supabase
+      .from("studies")
+      .select(STUDY_SUMMARY_COLUMNS, withCount ? { count: "exact" } : undefined)
+      .eq("publication_status", "published");
+    if (params.hub) {
+      query = query.eq("primary_hub", params.hub);
+    }
+    if (params.guidelineSlug) {
+      query = query.contains("matched_guideline_slugs", [params.guidelineSlug]);
+    }
+    if (params.channelId) {
+      query = query.eq("channel_id", params.channelId);
+    }
+    if (params.researchAnchoredOnly) {
+      query = query.eq("has_research_anchor", true);
+    }
+    if (params.trainedOnly) {
+      query = query.eq("is_trained_population", true);
+    }
+    if (cutoffIso) {
+      query = query.gte("published_at", cutoffIso);
+    }
+    return query;
+  };
 
-  if (params.hub) {
-    countQuery = countQuery.eq("primary_hub", params.hub);
-  }
-  if (params.guidelineSlug) {
-    countQuery = countQuery.contains("matched_guideline_slugs", [
-      params.guidelineSlug,
-    ]);
-  }
-  if (params.channelId) {
-    countQuery = countQuery.eq("channel_id", params.channelId);
-  }
-  if (params.researchAnchoredOnly) {
-    countQuery = countQuery.eq("has_research_anchor", true);
-  }
-  if (params.trainedOnly) {
-    countQuery = countQuery.eq("is_trained_population", true);
-  }
-  if (sevenDaysAgoIso) {
-    countQuery = countQuery.gte("published_at", sevenDaysAgoIso);
+  if (sort === "hot") {
+    const hotQuery = createBaseStudiesQuery(true)
+      .order("published_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(HOT_CANDIDATE_LIMIT);
+
+    const { data, count, error } = await hotQuery;
+
+    if (error) {
+      console.error("Error fetching hot feed studies page:", error.message);
+      return { items: [], totalCount: 0, currentPage: 1, totalPages: 1 };
+    }
+
+    const rows = (data ?? []) as StudySummary[];
+    const totalCount = typeof count === "number" ? count : rows.length;
+    if (totalCount === 0 || rows.length === 0) {
+      return { items: [], totalCount: 0, currentPage: 1, totalPages: 1 };
+    }
+
+    const sorted = sortFeedStudies(rows, "hot", nowMs);
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+    const currentPage = clampPageNumber(requestedPage, totalCount, pageSize);
+    const from = (currentPage - 1) * pageSize;
+
+    return {
+      items: sorted.slice(from, from + pageSize),
+      totalCount,
+      currentPage,
+      totalPages,
+    };
   }
 
-  const { count, error: countError } = await countQuery;
+  const from = (requestedPage - 1) * pageSize;
+  const to = from + pageSize - 1;
 
-  if (countError) {
-    console.error("Error counting feed studies:", countError.message);
+  const dataQuery = applyFeedSortOrder(createBaseStudiesQuery(true), sort).range(
+    from,
+    to
+  );
+
+  const { data, count, error } = await dataQuery;
+
+  if (error && error.code !== "PGRST103") {
+    console.error("Error fetching feed studies page:", error.message);
     return { items: [], totalCount: 0, currentPage: 1, totalPages: 1 };
   }
 
@@ -250,65 +476,39 @@ export async function getFeedStudiesPage(
   }
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-  const currentPage = clampPageNumber(params.page ?? 1, totalCount, pageSize);
-  const from = (currentPage - 1) * pageSize;
-  const to = from + pageSize - 1;
 
-  let dataQuery = supabase
-    .from("studies")
-    .select(STUDY_SUMMARY_COLUMNS)
-    .eq("publication_status", "published");
+  if (requestedPage > totalPages) {
+    const currentPage = clampPageNumber(requestedPage, totalCount, pageSize);
+    const clampedFrom = (currentPage - 1) * pageSize;
+    const clampedTo = clampedFrom + pageSize - 1;
 
-  if (params.hub) {
-    dataQuery = dataQuery.eq("primary_hub", params.hub);
-  }
-  if (params.guidelineSlug) {
-    dataQuery = dataQuery.contains("matched_guideline_slugs", [
-      params.guidelineSlug,
-    ]);
-  }
-  if (params.channelId) {
-    dataQuery = dataQuery.eq("channel_id", params.channelId);
-  }
-  if (params.researchAnchoredOnly) {
-    dataQuery = dataQuery.eq("has_research_anchor", true);
-  }
-  if (params.trainedOnly) {
-    dataQuery = dataQuery.eq("is_trained_population", true);
-  }
-  if (sevenDaysAgoIso) {
-    dataQuery = dataQuery.gte("published_at", sevenDaysAgoIso);
-  }
+    const fallbackQuery = applyFeedSortOrder(
+      createBaseStudiesQuery(false),
+      sort
+    ).range(clampedFrom, clampedTo);
 
-  if (tab === "weekly") {
-    dataQuery = dataQuery
-      .order("upvote_count", { ascending: false })
-      .order("published_at", { ascending: false })
-      .order("id", { ascending: false });
-  } else if (tab === "top") {
-    dataQuery = dataQuery
-      .order("upvote_count", { ascending: false })
-      .order("comment_count", { ascending: false })
-      .order("published_at", { ascending: false })
-      .order("id", { ascending: false });
-  } else {
-    dataQuery = dataQuery
-      .order("published_at", { ascending: false })
-      .order("upvote_count", { ascending: false })
-      .order("id", { ascending: false });
-  }
+    const { data: fallbackData, error: fallbackError } = await fallbackQuery;
 
-  const { data, error } = await dataQuery.range(from, to);
+    if (fallbackError) {
+      console.error(
+        "Error fetching clamped feed studies page:",
+        fallbackError.message
+      );
+      return { items: [], totalCount, currentPage, totalPages };
+    }
 
-  if (error) {
-    console.error("Error fetching feed studies page:", error.message);
-    return { items: [], totalCount, currentPage, totalPages };
+    return {
+      items: (fallbackData ?? []) as StudySummary[],
+      totalCount,
+      currentPage,
+      totalPages,
+    };
   }
 
   return {
     items: (data ?? []) as StudySummary[],
     totalCount,
-    currentPage,
+    currentPage: requestedPage,
     totalPages,
   };
 }

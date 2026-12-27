@@ -36,7 +36,13 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import { PendingStudiesTable } from "../src/components/admin/pending-studies-table";
 import { getPendingReviewQueue, type PendingStudyItem } from "../src/lib/queries/admin";
-import { getFeedStudiesPage } from "../src/lib/queries/studies";
+import { STUDY_SUMMARY_COLUMNS } from "../src/lib/queries/projections";
+import {
+  computeFeedHotScore,
+  getFeedStudiesPage,
+  resolveTimeRangeCutoffIso,
+  sortFeedStudies,
+} from "../src/lib/queries/studies";
 
 function makeFakeStudy(index: number): PendingStudyItem {
   return {
@@ -74,6 +80,7 @@ function createRangeTrackingClient(options: {
 }) {
   const calls: Array<{
     table: string;
+    selectCols?: string;
     selectOpts?: unknown;
     eqs: Array<[string, unknown]>;
     contains: Array<[string, unknown]>;
@@ -94,7 +101,8 @@ function createRangeTrackingClient(options: {
       calls.push(record);
 
       const builder = {
-        select(_cols?: string, opts?: { head?: boolean; count?: string }) {
+        select(cols?: string, opts?: { head?: boolean; count?: string }) {
+          record.selectCols = cols;
           record.selectOpts = opts;
           return builder;
         },
@@ -119,7 +127,11 @@ function createRangeTrackingClient(options: {
         },
         range(from: number, to: number) {
           record.range = [from, to];
-          return Promise.resolve({ data: options.rows, error: null });
+          return Promise.resolve({
+            data: options.rows,
+            count: options.totalCount,
+            error: null,
+          });
         },
         then(
           onFulfilled: (value: {
@@ -206,7 +218,7 @@ describe("getFeedStudiesPage server pagination & exact counts", () => {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = originalKey;
   });
 
-  it("returns exact totalCount > 100 and fetches the requested range with filters", async () => {
+  it("returns exact totalCount > 100 in a single query and fetches the requested range with filters", async () => {
     const pageRows = [makeFakeStudy(121)];
     const { client, calls } = createRangeTrackingClient({
       totalCount: 145,
@@ -215,7 +227,8 @@ describe("getFeedStudiesPage server pagination & exact counts", () => {
     mockCreatePublicClient.mockReturnValueOnce(client);
 
     const result = await getFeedStudiesPage({
-      tab: "weekly",
+      sort: "top",
+      timeRange: "week",
       hub: "Program Design & Volume",
       guidelineSlug: "weekly-set-volume",
       channelId: "UC123",
@@ -230,25 +243,30 @@ describe("getFeedStudiesPage server pagination & exact counts", () => {
     expect(result.totalPages).toBe(13);
     expect(result.items).toHaveLength(1);
 
-    const rangeCall = calls.find((c) => c.table === "studies" && c.range);
-    expect(rangeCall?.range).toEqual([120, 131]);
-    expect(rangeCall?.eqs).toContainEqual(["publication_status", "published"]);
-    expect(rangeCall?.eqs).toContainEqual([
+    // Single PostgREST query using STUDY_SUMMARY_COLUMNS + exact count
+    expect(calls).toHaveLength(1);
+    const rangeCall = calls[0];
+    expect(rangeCall.table).toBe("studies");
+    expect(rangeCall.selectCols).toBe(STUDY_SUMMARY_COLUMNS);
+    expect(rangeCall.selectOpts).toEqual({ count: "exact" });
+    expect(rangeCall.range).toEqual([120, 131]);
+    expect(rangeCall.eqs).toContainEqual(["publication_status", "published"]);
+    expect(rangeCall.eqs).toContainEqual([
       "primary_hub",
       "Program Design & Volume",
     ]);
-    expect(rangeCall?.eqs).toContainEqual(["channel_id", "UC123"]);
-    expect(rangeCall?.eqs).toContainEqual(["has_research_anchor", true]);
-    expect(rangeCall?.eqs).toContainEqual(["is_trained_population", true]);
-    expect(rangeCall?.contains).toContainEqual([
+    expect(rangeCall.eqs).toContainEqual(["channel_id", "UC123"]);
+    expect(rangeCall.eqs).toContainEqual(["has_research_anchor", true]);
+    expect(rangeCall.eqs).toContainEqual(["is_trained_population", true]);
+    expect(rangeCall.contains).toContainEqual([
       "matched_guideline_slugs",
       ["weekly-set-volume"],
     ]);
-    expect(rangeCall?.gtes.some(([col]) => col === "published_at")).toBe(true);
-    expect(rangeCall?.orders[0]?.[0]).toBe("upvote_count");
+    expect(rangeCall.gtes.some(([col]) => col === "published_at")).toBe(true);
+    expect(rangeCall.orders[0]?.[0]).toBe("upvote_count");
   });
 
-  it("clamps out-of-range page numbers against totalCount", async () => {
+  it("clamps out-of-range page numbers against totalCount with a second query", async () => {
     const { client, calls } = createRangeTrackingClient({
       totalCount: 130,
       rows: [],
@@ -256,7 +274,8 @@ describe("getFeedStudiesPage server pagination & exact counts", () => {
     mockCreatePublicClient.mockReturnValueOnce(client);
 
     const result = await getFeedStudiesPage({
-      tab: "top",
+      sort: "top",
+      timeRange: "all",
       page: 999,
       pageSize: 12,
     });
@@ -265,14 +284,164 @@ describe("getFeedStudiesPage server pagination & exact counts", () => {
     expect(result.totalPages).toBe(11);
     expect(result.currentPage).toBe(11);
 
-    const rangeCall = calls.find((c) => c.table === "studies" && c.range);
-    expect(rangeCall?.range).toEqual([120, 131]);
-    expect(rangeCall?.orders.map(([col]) => col)).toEqual([
+    // First query detects requestedPage > totalPages, second fetches the clamped page
+    expect(calls).toHaveLength(2);
+    expect(calls[0].selectCols).toBe(STUDY_SUMMARY_COLUMNS);
+    expect(calls[0].selectOpts).toEqual({ count: "exact" });
+    expect(calls[1].selectCols).toBe(STUDY_SUMMARY_COLUMNS);
+    expect(calls[1].selectOpts).toBeUndefined();
+    expect(calls[1].range).toEqual([120, 131]);
+    expect(calls[1].orders.map(([col]) => col)).toEqual([
       "upvote_count",
       "comment_count",
       "published_at",
       "id",
     ]);
+  });
+
+  it("does not run a second query when totalCount is 0", async () => {
+    const { client, calls } = createRangeTrackingClient({
+      totalCount: 0,
+      rows: [],
+    });
+    mockCreatePublicClient.mockReturnValueOnce(client);
+
+    const result = await getFeedStudiesPage({
+      sort: "new",
+      timeRange: "day",
+      page: 5,
+      pageSize: 12,
+    });
+
+    expect(result.totalCount).toBe(0);
+    expect(result.totalPages).toBe(1);
+    expect(result.currentPage).toBe(1);
+    expect(result.items).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("Feed ordering & time-range helpers", () => {
+  it("resolveTimeRangeCutoffIso handles all 6 time ranges with a fixed nowMs", () => {
+    const nowMs = Date.UTC(2026, 11, 27, 14, 30, 0);
+
+    expect(resolveTimeRangeCutoffIso("all", nowMs)).toBeNull();
+    expect(resolveTimeRangeCutoffIso("hour", nowMs)).toBe(
+      new Date(nowMs - 3_600_000).toISOString()
+    );
+    expect(resolveTimeRangeCutoffIso("day", nowMs)).toBe(
+      new Date(nowMs - 86_400_000).toISOString()
+    );
+    expect(resolveTimeRangeCutoffIso("week", nowMs)).toBe(
+      new Date(nowMs - 7 * 86_400_000).toISOString()
+    );
+    expect(resolveTimeRangeCutoffIso("month", nowMs)).toBe(
+      new Date(nowMs - 30 * 86_400_000).toISOString()
+    );
+    expect(resolveTimeRangeCutoffIso("year", nowMs)).toBe(
+      new Date(nowMs - 365 * 86_400_000).toISOString()
+    );
+  });
+
+  it("computeFeedHotScore quantizes referenceMs to the UTC hour for stability", () => {
+    const study = {
+      upvote_count: 15,
+      comment_count: 4,
+      published_at: "2026-12-27T10:00:00.000Z",
+    };
+
+    const startOfHour = Date.UTC(2026, 11, 27, 14, 0, 0);
+    const lateInHour = Date.UTC(2026, 11, 27, 14, 59, 59, 999);
+    const nextHour = Date.UTC(2026, 11, 27, 15, 0, 0);
+
+    const scoreA = computeFeedHotScore(study, startOfHour);
+    const scoreB = computeFeedHotScore(study, lateInHour);
+    const scoreNextHour = computeFeedHotScore(study, nextHour);
+
+    expect(scoreA).toBe(scoreB);
+    expect(scoreNextHour).toBeLessThan(scoreA);
+  });
+
+  it("sortFeedStudies sorts deterministically across all 5 sort modes without mutating input", () => {
+    const refMs = Date.UTC(2026, 11, 27, 14, 0, 0);
+    const items = [
+      {
+        ...makeFakeStudy(1),
+        id: "id-a",
+        published_at: "2026-12-20T12:00:00.000Z",
+        upvote_count: 10,
+        comment_count: 1,
+        has_research_anchor: false,
+        cites_meta_analysis: false,
+        cites_human_rct: false,
+      },
+      {
+        ...makeFakeStudy(2),
+        id: "id-b",
+        published_at: "2026-12-27T12:00:00.000Z",
+        upvote_count: 5,
+        comment_count: 2,
+        has_research_anchor: true,
+        cites_meta_analysis: false,
+        cites_human_rct: true,
+      },
+      {
+        ...makeFakeStudy(3),
+        id: "id-c",
+        published_at: "2026-12-25T12:00:00.000Z",
+        upvote_count: 20,
+        comment_count: 0,
+        has_research_anchor: true,
+        cites_meta_analysis: true,
+        cites_human_rct: false,
+      },
+      {
+        ...makeFakeStudy(4),
+        id: "id-d",
+        published_at: "2026-12-22T12:00:00.000Z",
+        upvote_count: 8,
+        comment_count: 12,
+        has_research_anchor: false,
+        cites_meta_analysis: false,
+        cites_human_rct: false,
+      },
+    ];
+    const originalOrder = items.map((item) => item.id);
+
+    expect(sortFeedStudies(items, "relevance", refMs).map((i) => i.id)).toEqual([
+      "id-c",
+      "id-b",
+      "id-a",
+      "id-d",
+    ]);
+    expect(sortFeedStudies(items, "top", refMs).map((i) => i.id)).toEqual([
+      "id-c",
+      "id-a",
+      "id-d",
+      "id-b",
+    ]);
+    expect(sortFeedStudies(items, "new", refMs).map((i) => i.id)).toEqual([
+      "id-b",
+      "id-c",
+      "id-d",
+      "id-a",
+    ]);
+    expect(sortFeedStudies(items, "comments", refMs).map((i) => i.id)).toEqual([
+      "id-d",
+      "id-b",
+      "id-a",
+      "id-c",
+    ]);
+
+    const hotIds = sortFeedStudies(items, "hot", refMs).map((i) => i.id);
+    expect(hotIds).toEqual(["id-b", "id-c", "id-d", "id-a"]);
+    // Calling again with another timestamp in the same UTC hour stays identical
+    expect(
+      sortFeedStudies(items, "hot", refMs + 45 * 60_000).map((i) => i.id)
+    ).toEqual(hotIds);
+
+    // Input array was not mutated
+    expect(items.map((item) => item.id)).toEqual(originalOrder);
   });
 });
 
@@ -316,5 +485,38 @@ describe("Server pagination wiring contracts", () => {
     expect(src).toContain("initialTotalCount={feedPage.totalCount}");
     expect(src).toContain("initialTotalPages={feedPage.totalPages}");
     expect(src).not.toContain("initialTotalCount={studies.length}");
+  });
+});
+
+describe("Admin review legacy caption meter removal contracts (T005)", () => {
+  it("removes monthly caption credit meter markup, calls, and copy from AdminReviewPage while keeping moderation sections", () => {
+    const src = readFileSync(
+      path.resolve(process.cwd(), "src/app/admin/review/page.tsx"),
+      "utf8"
+    );
+
+    expect(src).not.toContain("MONTHLY CAPTION CREDIT METER");
+    expect(src).not.toContain("fetchMonthlyCaptionCreditUsage");
+    expect(src).not.toContain("monitor monthly transcript credits");
+
+    expect(src).toContain("requireAdminPage()");
+    expect(src).toContain("MANUAL CREATOR VIDEO SUBMISSION");
+    expect(src).toContain("CURATED CHANNELS");
+    expect(src).toContain("AI SEARCH CACHE");
+    expect(src).toContain("CONSENSUS DRIFT ALERTS");
+    expect(src).toContain("PENDING CREATOR VIDEOS QUEUE");
+  });
+
+  it("removes monthly caption credit copy from ManualVideoSubmissionForm", () => {
+    const src = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "src/components/admin/manual-video-submission-form.tsx"
+      ),
+      "utf8"
+    );
+
+    expect(src).not.toContain("Credits used this month");
+    expect(src).not.toContain("Monthly Transcript Budget Reached");
   });
 });
