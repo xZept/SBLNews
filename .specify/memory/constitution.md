@@ -1,19 +1,15 @@
 <!--
 Sync Impact Report
-- Version change: 2.2.0 -> 2.2.1
+- Version change: 2.2.1 -> 2.2.2
 - Modified principles:
   - I. Architecture & $0/Month Free-Tier First (preserved)
-  - II. Scientific Integrity & Deterministic AI Pipeline (PATCH: replaced hardcoded "19 canonical" variable phrasing with dynamic canonical training variables)
-  - III. Neo-Brutalist Sky Blue Design System (preserved)
+  - II. Scientific Integrity & Deterministic AI Pipeline (preserved)
+  - III. Neo-Brutalist Sky Blue Design System (PATCH: synced main feed HUD phrasing from `Daily | Weekly | Top` timeframe tabs to Reddit-style 2-layer sort + time range controls)
   - IV. Performance, Egress & Security Guardrails (preserved)
-  - V. Scoped Route Discipline (PATCH: replaced hardcoded "19 canonical variables" phrasing with dynamic canonical variables)
+  - V. Scoped Route Discipline (PATCH: synced `/` Main Feed description from `Daily` / `Weekly` / `Top` tabs to Reddit-style 2-layer sort + time range controls)
   - VI. Verification & Deterministic Code Quality (preserved)
 - Added sections: None
 - Removed sections: None
-- Templates requiring updates:
-  - .specify/templates/plan-template.md (aligned; Constitution Check consumes this file dynamically)
-  - .specify/templates/spec-template.md (aligned; reads governance at runtime)
-  - .specify/templates/tasks-template.md (aligned; reads quality gates at runtime)
 - Follow-up TODOs: None
 -->
 # SBL News (Science-Based Lifting News) Constitution
@@ -69,7 +65,7 @@ Every screen in `/web` MUST implement the high-contrast **Wizardshock-inspired 1
   - **Editorial & Data Typography**: Study/feed item titles MUST use `Space Grotesk` (`700` weight, tight tracking). Takeaways, AI synthesis prose, and body prose MUST use `Inter` (`15px–16px`, `leading-relaxed`, `65ch–70ch` max measure). Badges, metrics (`n=42`, `10W`, `p<0.05`), upvote counts, avatar initials, timestamps, pagination readouts, and quota counters (`4/5 LEFT`, `ADMIN • UNLIMITED`) MUST use `JetBrains Mono`.
   - **Pixel Emblem Tiles & Crisp Inline SVGs**: Wizardshock-style flat-colored square pixel emblem tiles (`56x56` on feed cards; `112px–120px` header tiles on `/guidelines` Core Hubs and Variable cards) MUST be paired with custom inline `< 2 KB` `shape-rendering="crispEdges"` pixel SVGs (`16x16` / `24x24`) instead of heavy external icon or animation libraries—including a pixel magnifying glass for `SEARCH` and a Sky Blue (`#38BDF8`) pixel terminal/crystal/book icon for `ASK AI`.
 - **Paginated Main Feed & Flexible RPG Layout Across All 8 Routes**:
-  - **Hero Command Deck & Paginated Feed (`/` & `/search`)**: `/` MUST open with the static `/web/public/img/space.webp` pixel-art space backdrop (with its sole permitted `h-24 bg-gradient-to-b from-transparent to-canvas` bottom-edge fade) overlaying the stacked `SBL NEWS` wordmark and lower-hero Search & Filter HUD (`Daily | Weekly | Top` timeframe tabs, deterministic filter toggles/pills, live count readout, search input, Sky Blue `SEARCH` and `ASK AI` arcade CTA buttons, and `32x32` square avatar/initials account menu, plus extended filters on `/search`). Both `/` and `/search` MUST support clean pagination (e.g., `10–12` items per page) so the deep-void feed stays scannable and gallery-paced while preserving ISR on `/`.
+  - **Hero Command Deck & Paginated Feed (`/` & `/search`)**: `/` MUST open with the static `/web/public/img/space.webp` pixel-art space backdrop (with its sole permitted `h-24 bg-gradient-to-b from-transparent to-canvas` bottom-edge fade) overlaying the stacked `SBL NEWS` wordmark and lower-hero Search & Filter HUD (Reddit-style 2-layer sort `Relevance | Hot | Top | New | Comment Count` and time range `Past Hour` to `All Time` controls, deterministic filter toggles/pills, live count readout, search input, Sky Blue `SEARCH` and `ASK AI` arcade CTA buttons, and `32x32` square avatar/initials account menu, plus extended filters on `/search`). Both `/` and `/search` MUST support clean pagination (e.g., `10–12` items per page) so the deep-void feed stays scannable and gallery-paced while preserving ISR on `/`.
   - **Feed Items (`/`)**: MUST render inside the `max-w-4xl` (`896px`) reading column on `#070A12` with `1px solid #1E293B` dividers or `#0F172A` surface elevation, preserving the `56x56` pixel emblem tile, upvote counter trigger, source/creator metadata, monospace metrics, `Space Grotesk` (`700`) title, semantic badges, `Inter` (`15px–16px`) concise takeaway, `Silkscreen` `DISCUSSION` count button, and direct attribution/anchor links.
   - **`"Ask AI"` Panel (`/` island & `/search`)**: MUST render as a focal double-framed RPG dialogue box preserving the logged-out OAuth sign-in prompt (Google & GitHub) and authenticated synthesis view (monospace quota badge, inline citations `[1]`, supporting source cards, and cache/grounding status).
   - **`/guidelines`**: MUST open with a compact `Silkscreen` `h1` header and render the 3-column Core Hubs grid (`CORE EVIDENCE HUBS`) and 4-column variable directory (`INDEXED VARIABLES`) with `112px–120px` flat-colored pixel emblem header tiles, clean borderless descriptions on `#070A12` / `#0F172A`, evidence grade badges (`GRADE A/B/C`), anchor links, and last-updated changelog.
@@ -94,7 +90,7 @@ All database queries, storage uploads, API routes, AI synthesis pipelines, and m
 Product specifications, implementation plans, and task breakdowns MUST confine user-facing application pages to the 8 approved page routes and internal server endpoints to the 2 approved Next.js Route Handlers:
 
 - **Approved User-Facing Page Routes (8)**:
-  - **`/` (Main Feed)**: `Daily` / `Weekly` / `Top` tabs, structured Neo-Brutalist feed cards, deterministic badge filters, and client-side `"Ask AI"` entrypoint (presenting an inline OAuth sign-in prompt for logged-out visitors while preserving ISR).
+  - **`/` (Main Feed)**: Reddit-style 2-layer feed controls (sort: `Relevance`, `Hot`, `Top`, `New`, `Comment Count`; time range: `Past Hour` to `All Time`), structured Neo-Brutalist feed cards, deterministic badge filters, and client-side `"Ask AI"` entrypoint (presenting an inline OAuth sign-in prompt for logged-out visitors while preserving ISR).
   - **`/study/[id]` (Detail & Discussion)**: Attribution-first video embed, structured AI metadata/claim breakdown, optional research anchor links (`PubMed/DOI`), and nested discussion thread with clickable commenter avatars/names linking to `/profile/[id]`.
   - **`/guidelines` (Living Evidence Matrix)**: Practical training guidelines organized into the 3-column hub grid and 4-column variable directory (covering the canonical variables across 3 hubs) with evidence strength grades, optional anchor links, and last-updated changelog.
   - **`/search` (Hybrid & AI-Assisted Search)**: Unlimited public hybrid keyword + `pgvector` semantic search paired with deterministic SQL filters, plus the `"Ask AI"` synthesis mode (inline OAuth sign-in prompt for logged-out visitors; citation-grounded multi-source AI synthesis panel with monospace daily quota badge and supporting cards for authenticated users).
@@ -165,4 +161,4 @@ This Constitution is the supreme technical, scientific, and design authority for
   - `PATCH`: Wording clarifications, formatting improvements, or non-semantic refinements.
 - **Compliance Review**: Every specification (`/speckit-specify`), plan (`/speckit-plan`), task list (`/speckit-tasks`), consistency audit (`/speckit-analyze`), and code review (`/speckit-implement`) MUST verify strict adherence to all six core principles.
 
-**Version**: 2.2.1 | **Ratified**: 2026-11-26 | **Last Amended**: 2026-12-20
+**Version**: 2.2.2 | **Ratified**: 2026-11-26 | **Last Amended**: 2026-12-27
