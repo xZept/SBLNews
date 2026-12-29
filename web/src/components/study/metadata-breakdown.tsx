@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ExternalLink } from "@/components/ui/pixel-icons";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
+import { ConsensusMeter } from "@/components/guidelines/consensus-meter";
 import { useDisplayMode } from "@/components/layout/display-mode-provider";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -15,6 +16,7 @@ import {
   sanitizeTimestampSeconds,
 } from "@/lib/ai-search/timestamps";
 import { APP_COPY, buildGymFloorBullets } from "@/lib/copy";
+import type { GuidelineConsensusSummary } from "@/lib/queries/consensus";
 import type { CreatorVideoDetail } from "@/lib/queries/projections";
 import {
   formatGuidelineHub,
@@ -29,6 +31,8 @@ interface MetadataBreakdownProps {
   initialBookmarked?: boolean;
   initialStartSeconds?: number | null;
   guidelineNameBySlug?: Readonly<Record<string, string>>;
+  primaryConsensus?: GuidelineConsensusSummary | null;
+  primaryConsensusTopic?: string;
 }
 
 function formatPublishedDate(raw: string): string {
@@ -65,6 +69,8 @@ export function MetadataBreakdown({
   initialBookmarked = false,
   initialStartSeconds = null,
   guidelineNameBySlug,
+  primaryConsensus,
+  primaryConsensusTopic,
 }: MetadataBreakdownProps) {
   const { mode, isNerdMode } = useDisplayMode();
   const [activeStartSeconds, setActiveStartSeconds] = React.useState<
@@ -210,6 +216,23 @@ export function MetadataBreakdown({
           </div>
         )}
       </section>
+
+      {/* Creator Consensus Widget for Primary Matched Playbook Variable */}
+      {study.matched_guideline_slugs.length > 0 && (
+        <section aria-label="Creator Consensus" className="mt-5">
+          <ConsensusMeter
+            consensus={primaryConsensus}
+            topicLabel={
+              primaryConsensusTopic ??
+              resolveGuidelineLabel(
+                study.matched_guideline_slugs[0],
+                guidelineNameBySlug
+              )
+            }
+            maxQuotes={2}
+          />
+        </section>
+      )}
 
       {/* Full Structured Claims (Nerd Mode) */}
       {isNerdMode &&

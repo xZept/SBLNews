@@ -10,5 +10,5 @@
 | Phase 2 | Bundle 1 (`020-ux-modes-terminology-and-bookmarks`) | Done | `feat(ux): add gym-floor/nerd mode, plain-english copy, bookmarks, and social flag` | Migration 1 applied; 25 Vitest suites (289 tests), tsc, lint, and Next.js build green; ISR preserved on `/` and `/guidelines`. |
 | Phase 3 | Bundle 2 (`021-open-ai-search-and-timestamps`) | Done | `feat(ai): open cached ask-ai, add starter chips, and timestamped citations` | Migration 2 applied; 125 pytest + 296 Vitest tests, tsc, lint, and Next.js build green. |
 | Phase 4 | Bundle 3 (`022-routine-checkup`) | Done | `feat(checkup): add routine checkup workout audit workflow` | 28 Vitest suites (303 tests), tsc, lint, and Next.js build green. |
-| Phase 5 | Bundle 4 (`023-consensus-meter-and-public-telemetry`) | In Progress | — | Starting `/speckit-specify` + Migration 3 for Creator Consensus, `/status`, and `/architecture`. |
-| Phase 6 | Launch QA, Playwright Audit & Yoonet Packaging | Pending | — | — |
+| Phase 5 | Bundle 4 (`023-consensus-meter-and-public-telemetry`) | Done | `feat(trust): add creator consensus meter, public status telemetry, and architecture tour` | Migration 3 applied + live `anon` RLS/exposure audit passed; 30 Vitest suites (315 tests), tsc, lint, and Next.js build green (ISR on `/`, `/guidelines`, `/status`; static `/architecture`). |
+| Phase 6 | Launch QA, Playwright Audit & Yoonet Packaging | In Progress | — | Starting full verification matrix, Playwright visual/mobile audit, README.md, and prelaunch summary. |

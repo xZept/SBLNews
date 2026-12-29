@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono, Silkscreen, Space_Grotesk } from "next/font/goog
 import { AccountProfileProvider } from "@/components/layout/account-profile-provider";
 import { DisplayModeProvider } from "@/components/layout/display-mode-provider";
 import { FriendsChatDrawer } from "@/components/layout/friends-chat-drawer";
+import { SiteFooter } from "@/components/layout/site-footer";
 import { SocialDrawerProvider } from "@/components/layout/social-drawer-provider";
 import { TopNav } from "@/components/layout/top-nav";
 import { isSocialFeaturesEnabled } from "@/lib/features";
@@ -117,6 +118,7 @@ export default function RootLayout({
               <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
                 {children}
               </main>
+              <SiteFooter />
               {socialEnabled && <FriendsChatDrawer />}
             </SocialDrawerProvider>
           </DisplayModeProvider>

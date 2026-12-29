@@ -7,11 +7,18 @@ import { MetadataBreakdown } from "@/components/study/metadata-breakdown";
 import { StudyViewTracker } from "@/components/study/study-view-tracker";
 import { sanitizeTimestampSeconds } from "@/lib/ai-search/timestamps";
 import {
+  getGuidelineConsensusMap,
+  type GuidelineConsensusSummary,
+} from "@/lib/queries/consensus";
+import {
   getPublicStudyDetail,
   getStudyComments,
   getStudyDetail,
 } from "@/lib/queries/studies";
-import { formatGuidelineHub } from "@/lib/queries/study-badges";
+import {
+  formatGuidelineHub,
+  resolveGuidelineLabel,
+} from "@/lib/queries/study-badges";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -129,7 +136,17 @@ export default async function StudyDetailPage({
     }
   }
 
-  const comments = await getStudyComments(id);
+  const primarySlug = study.matched_guideline_slugs[0] ?? null;
+  const [comments, consensusMap] = await Promise.all([
+    getStudyComments(id),
+    primarySlug
+      ? getGuidelineConsensusMap(primarySlug)
+      : Promise.resolve({} as Record<string, GuidelineConsensusSummary>),
+  ]);
+  const primaryConsensus = primarySlug ? (consensusMap[primarySlug] ?? null) : null;
+  const primaryConsensusTopic = primarySlug
+    ? resolveGuidelineLabel(primarySlug)
+    : undefined;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -149,6 +166,8 @@ export default async function StudyDetailPage({
         initialVoted={initialVoted}
         initialBookmarked={initialBookmarked}
         initialStartSeconds={initialStartSeconds}
+        primaryConsensus={primaryConsensus}
+        primaryConsensusTopic={primaryConsensusTopic}
       />
 
       <DiscussionThread

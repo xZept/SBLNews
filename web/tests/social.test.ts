@@ -470,15 +470,17 @@ describe("Constitution Principle V 8-route boundary guard", () => {
     expect(routes).toEqual([
       "/",
       "/admin/review",
+      "/architecture",
       "/guidelines",
       "/methodology",
       "/profile",
       "/profile/[id]",
       "/routine-checkup",
       "/search",
+      "/status",
       "/study/[id]",
     ]);
-    expect(routes).toHaveLength(9);
+    expect(routes).toHaveLength(11);
   });
 });
 

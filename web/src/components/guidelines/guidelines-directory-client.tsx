@@ -10,6 +10,7 @@ import {
   Search,
 } from "@/components/ui/pixel-icons";
 import { ConfidenceBadge } from "@/components/guidelines/confidence-badge";
+import { ConsensusMeter } from "@/components/guidelines/consensus-meter";
 import { useDisplayMode } from "@/components/layout/display-mode-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import {
   PixelEmblemTile,
   type PixelEmblemIcon,
 } from "@/components/ui/pixel-emblem-tile";
+import type { GuidelineConsensusSummary } from "@/lib/queries/consensus";
 import type { GuidelineHubType } from "@/lib/queries/projections";
 import type {
   AnchorStudyOption,
@@ -114,6 +116,7 @@ function formatIsoDate(isoString: string): string {
 export interface GuidelinesDirectoryClientProps {
   guidelines: GuidelineWithAnchors[];
   anchorStudyOptions?: AnchorStudyOption[];
+  consensusBySlug?: Record<string, GuidelineConsensusSummary>;
   initialQuery?: string;
   initialHub?: GuidelineHubType | "all";
 }
@@ -121,6 +124,7 @@ export interface GuidelinesDirectoryClientProps {
 export function GuidelinesDirectoryClient({
   guidelines,
   anchorStudyOptions = [],
+  consensusBySlug,
   initialQuery = "",
   initialHub = "all",
 }: GuidelinesDirectoryClientProps) {
@@ -295,6 +299,12 @@ export function GuidelinesDirectoryClient({
                     <p className="max-w-[65ch] text-sm leading-relaxed text-body">
                       {guideline.consensus_summary}
                     </p>
+
+                    <ConsensusMeter
+                      consensus={consensusBySlug?.[guideline.slug]}
+                      compact
+                      maxQuotes={2}
+                    />
 
                     <div className="space-y-2 pt-1">
                       <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-muted">

@@ -4,6 +4,7 @@ import { ConfidenceBadge } from "@/components/guidelines/confidence-badge";
 import { HubGrid } from "@/components/guidelines/hub-grid";
 import { VariableDirectory } from "@/components/guidelines/variable-directory";
 import { APP_COPY } from "@/lib/copy";
+import { getGuidelineConsensusMap } from "@/lib/queries/consensus";
 import {
   getLivingGuidelines,
   getPublishedAnchorStudyOptions,
@@ -18,9 +19,10 @@ export const metadata: Metadata = {
 };
 
 export default async function GuidelinesPage() {
-  const [guidelines, anchorStudyOptions] = await Promise.all([
+  const [guidelines, anchorStudyOptions, consensusBySlug] = await Promise.all([
     getLivingGuidelines(),
     getPublishedAnchorStudyOptions(),
+    getGuidelineConsensusMap(),
   ]);
 
   return (
@@ -50,6 +52,7 @@ export default async function GuidelinesPage() {
       <VariableDirectory
         guidelines={guidelines}
         anchorStudyOptions={anchorStudyOptions}
+        consensusBySlug={consensusBySlug}
       />
     </div>
   );

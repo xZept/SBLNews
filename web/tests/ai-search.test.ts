@@ -896,12 +896,14 @@ describe("Constitution Principle V route-boundary enforcement", () => {
     expect(pageRoutes).toEqual([
       "/",
       "/admin/review",
+      "/architecture",
       "/guidelines",
       "/methodology",
       "/profile",
       "/profile/[id]",
       "/routine-checkup",
       "/search",
+      "/status",
       "/study/[id]",
     ]);
 
