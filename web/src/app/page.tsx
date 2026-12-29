@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { fetchCuratedChannels, getFeedStudiesPage } from "@/lib/queries/studies";
 import { FEED_PAGE_SIZE } from "@/lib/pagination";
 import { getLivingGuidelines } from "@/lib/queries/guidelines";
@@ -75,6 +76,14 @@ export default async function HomePage() {
             </p>
             <div className="mx-auto mt-6 w-full max-w-3xl text-left">
               <FilterBar mode="search-only" />
+            </div>
+            <div className="mt-4">
+              <Link
+                href="/routine-checkup"
+                className="inline-flex items-center gap-2 rounded-sm border-2 border-border bg-surface/95 px-3.5 py-1.5 font-mono text-xs font-bold text-ink shadow-control transition-transform duration-75 hover:bg-accent hover:text-accent-ink active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+              >
+                <span>AUDIT MY WORKOUT SPLIT &rarr; ROUTINE CHECKUP</span>
+              </Link>
             </div>
           </div>
         </section>

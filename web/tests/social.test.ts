@@ -463,7 +463,7 @@ describe("Constitution Principle V 8-route boundary guard", () => {
     return routes;
   }
 
-  it("keeps strictly the 8 approved app routes with zero unapproved social routes", () => {
+  it("keeps strictly Constitution v2.3.0 approved app routes with zero unapproved social routes", () => {
     const appDir = path.resolve(__dirname, "../src/app");
     const routes = collectPageRoutes(appDir).sort();
 
@@ -474,10 +474,11 @@ describe("Constitution Principle V 8-route boundary guard", () => {
       "/methodology",
       "/profile",
       "/profile/[id]",
+      "/routine-checkup",
       "/search",
       "/study/[id]",
     ]);
-    expect(routes).toHaveLength(8);
+    expect(routes).toHaveLength(9);
   });
 });
 

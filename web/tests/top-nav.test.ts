@@ -287,6 +287,8 @@ describe("TopNav navigation links & DisplayModeToggle", () => {
       expect(navHtml).toContain("Feed");
       expect(navHtml).toContain('href="/guidelines"');
       expect(navHtml).toContain("Playbook");
+      expect(navHtml).toContain('href="/routine-checkup"');
+      expect(navHtml).toContain("Checkup");
       expect(navHtml).toContain('href="/profile?tab=saved"');
       expect(navHtml).toContain("Saved");
       expect(navHtml).toContain('href="/methodology"');

@@ -887,7 +887,7 @@ function collectAppRoutes(
 }
 
 describe("Constitution Principle V route-boundary enforcement", () => {
-  it("exposes strictly the 8 approved user-facing page routes and 2 approved internal route handlers", () => {
+  it("exposes strictly Constitution v2.3.0 approved user-facing page routes and internal route handlers", () => {
     const appDir = path.resolve(__dirname, "../src/app");
 
     const pageRoutes = collectAppRoutes(appDir, "page.tsx");
@@ -900,11 +900,16 @@ describe("Constitution Principle V route-boundary enforcement", () => {
       "/methodology",
       "/profile",
       "/profile/[id]",
+      "/routine-checkup",
       "/search",
       "/study/[id]",
     ]);
 
-    expect(routeHandlers).toEqual(["/api/ai-search", "/auth/callback"]);
+    expect(routeHandlers).toEqual([
+      "/api/ai-search",
+      "/api/routine-checkup",
+      "/auth/callback",
+    ]);
   });
 });
 
