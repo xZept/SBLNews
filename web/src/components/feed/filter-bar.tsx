@@ -16,6 +16,7 @@ import {
 } from "@/components/search/ask-ai-oauth-prompt";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ASK_AI_STARTER_CHIPS } from "@/lib/ai-search/starter-chips";
 import {
   APP_COPY,
   EXPERIENCE_LEVEL_OPTIONS,
@@ -236,14 +237,6 @@ export function FilterBar({
   }
 
   function handleAskAiClick() {
-    if (authLoading) {
-      return;
-    }
-    if (!profile) {
-      setValidationError(null);
-      setOauthPromptOpen((prev) => !prev);
-      return;
-    }
     const trimmed = searchQuery.trim();
     if (trimmed.length < AI_QUERY_MIN_LENGTH) {
       setOauthPromptOpen(false);
@@ -265,6 +258,14 @@ export function FilterBar({
       channelId: activeChannelId,
       researchAnchoredOnly: activeResearchAnchoredOnly,
     });
+    router.push(targetUrl);
+  }
+
+  function handleStarterChipClick(chipQuery: string) {
+    setSearchQuery(chipQuery);
+    setValidationError(null);
+    setOauthPromptOpen(false);
+    const targetUrl = buildAskAiReturnPath({ query: chipQuery });
     router.push(targetUrl);
   }
 
@@ -334,6 +335,27 @@ export function FilterBar({
         >
           {validationError}
         </p>
+      )}
+
+      {mode === "search-only" && (
+        <div
+          aria-label="Try Ask AI starter questions"
+          className="mt-3 flex flex-wrap items-center justify-center gap-2"
+        >
+          <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#CBD5E1]">
+            Try Ask AI:
+          </span>
+          {ASK_AI_STARTER_CHIPS.map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => handleStarterChipClick(chip.query)}
+              className="rounded-sm border-[1.5px] border-border bg-surface/95 px-2.5 py-1 font-mono text-[11px] font-semibold text-ink shadow-control transition-transform duration-75 hover:bg-accent hover:text-accent-ink active:translate-x-[2px] active:translate-y-[2px] active:shadow-none cursor-pointer"
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
       )}
 
       {oauthPromptOpen && !authLoading && !profile && (

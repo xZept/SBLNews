@@ -6,6 +6,7 @@ import {
   STUDY_SUMMARY_COLUMNS,
   type AiCitationLabel,
   type AiCitationStudy,
+  type ClaimStanceType,
   type CuratedChannel,
   type CursorPage,
   type ExtractedClaim,
@@ -31,6 +32,7 @@ import {
   detectSingleCreatorFromQuery,
   type CreatorDetectionRecord,
 } from "@/lib/ai-search/creator-detection";
+import { sanitizeTimestampSeconds } from "@/lib/ai-search/timestamps";
 
 export { GEMINI_EMBEDDING_MODEL, generateQueryEmbedding };
 
@@ -150,16 +152,34 @@ function normalizeResearchAnchors(raw: unknown): ResearchAnchor[] {
     .filter((item) => item.label.length > 0 && item.url.length > 0);
 }
 
-function normalizeExtractedClaims(raw: unknown): ExtractedClaim[] {
+function normalizeExtractedClaims(
+  raw: unknown,
+  durationSeconds?: number | null
+): ExtractedClaim[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
-    .map((item) => ({
-      claim: typeof item.claim === "string" ? item.claim : "",
-      variable_slug: typeof item.variable_slug === "string" ? item.variable_slug : "",
-      evidence_context:
-        typeof item.evidence_context === "string" ? item.evidence_context : "",
-    }))
+    .map((item) => {
+      const startSec = sanitizeTimestampSeconds(
+        item.start_seconds,
+        durationSeconds
+      );
+      const stance: ClaimStanceType | null =
+        item.stance === "agrees" ||
+        item.stance === "dissents" ||
+        item.stance === "nuanced"
+          ? item.stance
+          : null;
+      return {
+        claim: typeof item.claim === "string" ? item.claim : "",
+        variable_slug:
+          typeof item.variable_slug === "string" ? item.variable_slug : "",
+        evidence_context:
+          typeof item.evidence_context === "string" ? item.evidence_context : "",
+        ...(startSec !== null ? { start_seconds: startSec } : {}),
+        ...(stance !== null ? { stance } : {}),
+      };
+    })
     .filter((item) => item.claim.length > 0);
 }
 
@@ -1050,6 +1070,7 @@ export async function getAiCitationStudies(
       publication_year: study.publication_year,
       published_at: study.published_at,
       primary_url: study.primary_url,
+      duration_seconds: study.duration_seconds,
       primary_hub: study.primary_hub,
       matched_guideline_slugs: normalizeStringArray(study.matched_guideline_slugs),
       summary_takeaway: study.summary_takeaway,
@@ -1094,6 +1115,10 @@ export async function getAiCitationStudies(
         typeof row?.primary_url === "string"
           ? row.primary_url
           : fallback.primary_url,
+      duration_seconds:
+        typeof row?.duration_seconds === "number"
+          ? row.duration_seconds
+          : fallback.duration_seconds,
       primary_hub:
         typeof row?.primary_hub === "string"
           ? (row.primary_hub as GuidelineHubType)
@@ -1105,7 +1130,12 @@ export async function getAiCitationStudies(
         typeof row?.summary_takeaway === "string"
           ? row.summary_takeaway
           : fallback.summary_takeaway,
-      extracted_claims: normalizeExtractedClaims(row?.extracted_claims),
+      extracted_claims: normalizeExtractedClaims(
+        row?.extracted_claims,
+        typeof row?.duration_seconds === "number"
+          ? row.duration_seconds
+          : fallback.duration_seconds
+      ),
       limitations: normalizeStringArray(row?.limitations),
       research_anchors: row?.research_anchors
         ? normalizeResearchAnchors(row.research_anchors)

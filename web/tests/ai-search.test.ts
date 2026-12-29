@@ -39,6 +39,11 @@ const mockCheckAndIncrementAiQuota = vi.fn();
 const mockRefundAiQuota = vi.fn();
 const mockGetCachedAiSynthesis = vi.fn();
 const mockPutCachedAiSynthesis = vi.fn();
+const mockCheckAnonAiBurstLimit = vi.fn();
+const mockGetAnonAiQuotaStatus = vi.fn();
+const mockCheckAndIncrementAnonAiQuota = vi.fn();
+const mockRefundAnonAiQuota = vi.fn();
+const mockRecordSanitizedAiTelemetry = vi.fn();
 
 const mockUseAccountProfile = vi.fn(() => ({
   profile: null as { id: string } | null,
@@ -88,9 +93,28 @@ vi.mock("@/lib/ai-search/quota-and-cache", () => ({
   refundAiQuota: (...args: unknown[]) => mockRefundAiQuota(...args),
   getCachedAiSynthesis: (...args: unknown[]) =>
     mockGetCachedAiSynthesis(...args),
+  getCachedAiSynthesisServer: (...args: unknown[]) =>
+    mockGetCachedAiSynthesis(...args),
   putCachedAiSynthesis: (...args: unknown[]) =>
     mockPutCachedAiSynthesis(...args),
 }));
+
+vi.mock("@/lib/ai-search/anon-rate-limit", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../src/lib/ai-search/anon-rate-limit")>();
+  return {
+    ...actual,
+    checkAnonAiBurstLimit: (...args: unknown[]) =>
+      mockCheckAnonAiBurstLimit(...args),
+    getAnonAiQuotaStatus: (...args: unknown[]) =>
+      mockGetAnonAiQuotaStatus(...args),
+    checkAndIncrementAnonAiQuota: (...args: unknown[]) =>
+      mockCheckAndIncrementAnonAiQuota(...args),
+    refundAnonAiQuota: (...args: unknown[]) => mockRefundAnonAiQuota(...args),
+    recordSanitizedAiTelemetry: (...args: unknown[]) =>
+      mockRecordSanitizedAiTelemetry(...args),
+  };
+});
 
 function makeStudy(
   index: number,
@@ -164,6 +188,8 @@ function makeSseResponse(chunks: string[], status = 200): Response {
 
 const TEST_CONFIG: AiSearchConfig = {
   dailyQuotaLimit: 10,
+  anonDailyQuotaLimit: 3,
+  anonBurstPerMin: 15,
   cacheTtlDays: 7,
   tiers: {
     tier1Groq: {
@@ -357,21 +383,45 @@ describe("/api/ai-search auth, cache, quota & failover guards (US1, US3, US4)", 
     process.env.GROQ_API_KEY = "groq-test-key";
     process.env.OPENROUTER_API_KEY = "or-test-key";
     process.env.GEMINI_API_KEY = "gemini-test-key";
+    mockCheckAnonAiBurstLimit.mockResolvedValue({
+      allowed: true,
+      countInWindow: 1,
+      retryAfterSeconds: 0,
+    });
+    mockGetAnonAiQuotaStatus.mockResolvedValue(
+      makeQuota({
+        isAnonymous: true,
+        dailyLimit: 3,
+        usedToday: 0,
+        remainingToday: 3,
+      })
+    );
+    mockRecordSanitizedAiTelemetry.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
   });
 
-  it("GET /api/ai-search returns 401 when signed out and 200 quota when signed in", async () => {
+  it("GET /api/ai-search returns 200 anonymous quota when signed out and 200 member quota when signed in", async () => {
     const { GET } = await import("../src/app/api/ai-search/route");
 
     mockGetUser.mockResolvedValueOnce({
       data: { user: null },
       error: null,
     });
-    const unauthRes = await GET();
-    expect(unauthRes.status).toBe(401);
+    const unauthRes = await GET(
+      new Request("http://localhost:3000/api/ai-search", {
+        headers: { "x-real-ip": "203.0.113.11" },
+      })
+    );
+    const unauthJson = (await unauthRes.json()) as {
+      authenticated: boolean;
+      quota: AiQuotaStatus;
+    };
+    expect(unauthRes.status).toBe(200);
+    expect(unauthJson.authenticated).toBe(false);
+    expect(unauthJson.quota.dailyLimit).toBe(3);
 
     mockGetUser.mockResolvedValueOnce({
       data: { user: { id: "user-123" } },
@@ -380,32 +430,152 @@ describe("/api/ai-search auth, cache, quota & failover guards (US1, US3, US4)", 
     mockGetMyAiQuotaStatus.mockResolvedValueOnce(
       makeQuota({ usedToday: 2, remainingToday: 8 })
     );
-    const authRes = await GET();
-    const authJson = (await authRes.json()) as { quota: AiQuotaStatus };
+    const authRes = await GET(
+      new Request("http://localhost:3000/api/ai-search")
+    );
+    const authJson = (await authRes.json()) as {
+      authenticated: boolean;
+      quota: AiQuotaStatus;
+    };
     expect(authRes.status).toBe(200);
+    expect(authJson.authenticated).toBe(true);
     expect(authJson.quota.remainingToday).toBe(8);
   });
 
-  it("POST /api/ai-search returns 401 Unauthorized when caller is not authenticated", async () => {
+  it("POST /api/ai-search serves cached answers to anonymous visitors without deducting quota and returns 429 ANON_QUOTA_EXCEEDED once 3 uncached queries are exhausted", async () => {
     mockGetUser.mockResolvedValue({
       data: { user: null },
       error: null,
     });
 
     const { POST } = await import("../src/app/api/ai-search/route");
-    const req = new Request("http://localhost:3000/api/ai-search", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ q: "lengthened partials hypertrophy" }),
+
+    // 1. Cache hit for anonymous user -> 200 cached, 0 uncached quota consumed
+    mockGetCachedAiSynthesis.mockResolvedValueOnce({
+      cacheKey: "b".repeat(64),
+      normalizedQuery: "how many sets per week for muscle growth",
+      filterSignature: "hub=all|guideline=all|channel=all|research_anchored=false|trained=false",
+      answerMarkdown: "10-20 hard sets per week [S1].",
+      citations: [makeStudy(0)],
+      tierUsed: "groq",
+      createdAt: "2026-12-29T10:00:00.000Z",
+      expiresAt: "2027-01-05T10:00:00.000Z",
     });
 
-    const res = await POST(req);
-    const json = (await res.json()) as { error: string };
+    const cachedReq = new Request("http://localhost:3000/api/ai-search", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-real-ip": "203.0.113.55",
+      },
+      body: JSON.stringify({ q: "How many sets per week for muscle growth?" }),
+    });
 
-    expect(res.status).toBe(401);
-    expect(json.error).toBe("UNAUTHORIZED");
-    expect(mockGetCachedAiSynthesis).not.toHaveBeenCalled();
-    expect(mockCheckAndIncrementAiQuota).not.toHaveBeenCalled();
+    const cachedRes = await POST(cachedReq);
+    const cachedJson = (await cachedRes.json()) as {
+      mode: string;
+      cached: boolean;
+      quota: AiQuotaStatus;
+    };
+    expect(cachedRes.status).toBe(200);
+    expect(cachedJson.mode).toBe("cached");
+    expect(cachedJson.cached).toBe(true);
+    expect(mockCheckAndIncrementAnonAiQuota).not.toHaveBeenCalled();
+
+    // 2. Uncached miss when 3/24h anonymous quota exhausted -> 429 ANON_QUOTA_EXCEEDED + sign-in CTA flag
+    mockGetCachedAiSynthesis.mockResolvedValueOnce(null);
+    mockCheckAndIncrementAnonAiQuota.mockResolvedValueOnce(
+      makeQuota({
+        allowed: false,
+        isAnonymous: true,
+        dailyLimit: 3,
+        usedToday: 3,
+        remainingToday: 0,
+      })
+    );
+
+    const cappedReq = new Request("http://localhost:3000/api/ai-search", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-real-ip": "203.0.113.55",
+      },
+      body: JSON.stringify({ q: "uncached fourth guest question" }),
+    });
+
+    const cappedRes = await POST(cappedReq);
+    const cappedJson = (await cappedRes.json()) as {
+      error: string;
+      requiresSignIn: boolean;
+    };
+    expect(cappedRes.status).toBe(429);
+    expect(cappedJson.error).toBe("ANON_QUOTA_EXCEEDED");
+    expect(cappedJson.requiresSignIn).toBe(true);
+  });
+
+  it("POST /api/ai-search enforces anonymous burst rate limit before cache lookup and refunds anon quota on provider failure", async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: null },
+      error: null,
+    });
+    const { POST } = await import("../src/app/api/ai-search/route");
+
+    // Burst limit triggered
+    mockCheckAnonAiBurstLimit.mockResolvedValueOnce({
+      allowed: false,
+      countInWindow: 16,
+      retryAfterSeconds: 42,
+    });
+    const burstRes = await POST(
+      new Request("http://localhost:3000/api/ai-search", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-real-ip": "203.0.113.99",
+        },
+        body: JSON.stringify({ q: "rapid scraper request" }),
+      })
+    );
+    expect(burstRes.status).toBe(429);
+    expect(((await burstRes.json()) as { error: string }).error).toBe(
+      "RATE_LIMITED"
+    );
+
+    // Provider error refunds anonymous quota
+    mockGetCachedAiSynthesis.mockResolvedValueOnce(null);
+    mockCheckAndIncrementAnonAiQuota.mockResolvedValueOnce(
+      makeQuota({
+        allowed: true,
+        isAnonymous: true,
+        dailyLimit: 3,
+        usedToday: 1,
+        remainingToday: 2,
+      })
+    );
+    mockGetAiCitationStudies.mockResolvedValueOnce([makeStudy(0)]);
+    mockRefundAnonAiQuota.mockResolvedValueOnce(
+      makeQuota({
+        allowed: true,
+        isAnonymous: true,
+        dailyLimit: 3,
+        usedToday: 0,
+        remainingToday: 3,
+      })
+    );
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(null, { status: 429 }));
+
+    const failRes = await POST(
+      new Request("http://localhost:3000/api/ai-search", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-real-ip": "203.0.113.99",
+        },
+        body: JSON.stringify({ q: "drop sets fatigue question" }),
+      })
+    );
+    expect(failRes.status).toBe(503);
+    expect(mockRefundAnonAiQuota).toHaveBeenCalledTimes(1);
   });
 
   it("serves shared cache hit without deducting daily quota (US3)", async () => {
@@ -905,7 +1075,7 @@ describe("AiSearchWorkspace 1-click Search / Ask AI & persistent quota badge (00
       path.resolve(__dirname, "../src/components/search/ai-search-workspace.tsx"),
       "utf8"
     );
-    expect(src).toContain("if (authLoading)");
+    expect(src).toContain("ANON_QUOTA_EXCEEDED");
   });
 
   it("renders persistent ai-quota-badge with 10/10 LEFT TODAY for standard members", () => {

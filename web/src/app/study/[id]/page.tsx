@@ -5,6 +5,7 @@ import { ArrowLeft } from "@/components/ui/pixel-icons";
 import { DiscussionThread } from "@/components/study/discussion-thread";
 import { MetadataBreakdown } from "@/components/study/metadata-breakdown";
 import { StudyViewTracker } from "@/components/study/study-view-tracker";
+import { sanitizeTimestampSeconds } from "@/lib/ai-search/timestamps";
 import {
   getPublicStudyDetail,
   getStudyComments,
@@ -17,6 +18,7 @@ export const dynamic = "force-dynamic";
 
 interface StudyPageProps {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
 function truncateTakeaway(takeaway: string, maxLength = 180): string {
@@ -71,13 +73,27 @@ export async function generateMetadata({
   };
 }
 
-export default async function StudyDetailPage({ params }: StudyPageProps) {
-  const { id } = await params;
+export default async function StudyDetailPage({
+  params,
+  searchParams,
+}: StudyPageProps) {
+  const [{ id }, resolvedSearchParams] = await Promise.all([
+    params,
+    searchParams ? searchParams : Promise.resolve({} as Record<string, string | string[] | undefined>),
+  ]);
   const study = await getStudyDetail(id);
 
   if (!study) {
     notFound();
   }
+
+  const rawT = Array.isArray(resolvedSearchParams.t)
+    ? resolvedSearchParams.t[0]
+    : resolvedSearchParams.t;
+  const initialStartSeconds = sanitizeTimestampSeconds(
+    rawT?.replace(/s$/i, ""),
+    study.duration_seconds
+  );
 
   let currentUserId: string | null = null;
   let initialVoted = false;
@@ -132,6 +148,7 @@ export default async function StudyDetailPage({ params }: StudyPageProps) {
         study={study}
         initialVoted={initialVoted}
         initialBookmarked={initialBookmarked}
+        initialStartSeconds={initialStartSeconds}
       />
 
       <DiscussionThread

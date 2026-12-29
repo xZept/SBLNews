@@ -37,7 +37,8 @@ SYSTEM_INSTRUCTION = (
     "capturing the creator's core practical synthesis. Never quote transcript lines verbatim.\n"
     "2. extracted_claims: 1-8 concise, non-verbatim practical or mechanistic training claims "
     "with evidence_context, each mapped to one of the active guideline variable_slug values "
-    "listed in the prompt.\n"
+    "listed in the prompt. Include optional integer start_seconds when timestamp markers "
+    "appear in the transcript (or null), and optional stance ('agrees'|'dissents'|'nuanced').\n"
     "3. limitations: 1-5 scope caveats, population boundaries, or evidence limitations.\n"
     "4. referenced_dois_or_pmids: only explicit DOIs or PubMed IDs cited or shown.\n"
     "5. cites_meta_analysis, cites_human_rct, is_trained_population: true only when explicitly "
@@ -173,6 +174,18 @@ def build_claims_search_text(claims: Sequence[ExtractedClaim]) -> str:
     return " ".join(parts).strip()
 
 
+def clamp_start_seconds(
+    start_seconds: int | None,
+    duration_seconds: int | None,
+) -> int | None:
+    """Validate and clamp an optional claim timestamp to ``0 <= t <= duration_seconds``."""
+    if start_seconds is None or start_seconds < 0:
+        return None
+    if duration_seconds is not None and duration_seconds > 0 and start_seconds > duration_seconds:
+        return duration_seconds
+    return start_seconds
+
+
 def validate_extraction_result(
     extraction: CreatorVideoExtractionSchema,
     video: RawCreatorVideoRecord,
@@ -187,7 +200,16 @@ def validate_extraction_result(
         )
     )
     filtered_claims = [
-        claim for claim in extraction.extracted_claims if claim.variable_slug in active_slugs
+        claim.model_copy(
+            update={
+                "start_seconds": clamp_start_seconds(
+                    claim.start_seconds,
+                    video.duration_seconds,
+                )
+            }
+        )
+        for claim in extraction.extracted_claims
+        if claim.variable_slug in active_slugs
     ]
     filtered_diffs = [
         diff

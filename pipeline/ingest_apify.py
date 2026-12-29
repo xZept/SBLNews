@@ -71,6 +71,7 @@ GuidelineHubLiteral = Literal[
 ]
 EvidenceGradeLiteral = Literal["A", "B", "C", "D"]
 DriftTypeLiteral = Literal["update_proposal", "conflict_detected"]
+ClaimStanceLiteral = Literal["agrees", "dissents", "nuanced"]
 
 CANONICAL_19_GUIDELINE_SLUGS: tuple[str, ...] = (
     "training-days-per-week",
@@ -129,7 +130,9 @@ SYSTEM_INSTRUCTION = (
     "Never quote transcript lines verbatim.\n"
     "   - extracted_claims: 1-8 concise, non-verbatim practical or mechanistic training claims "
     "with evidence_context, each mapped to one of the active guideline variable_slug values "
-    "listed in the prompt.\n"
+    "listed in the prompt. When transcript timestamp markers like [125s] are present, include "
+    "the integer start_seconds where the creator begins discussing that claim (or null if unclear). "
+    "Optionally set stance ('agrees', 'dissents', or 'nuanced') relative to the mapped guideline baseline.\n"
     "   - limitations: 1-5 scope caveats, population boundaries, or evidence limitations.\n"
     "   - referenced_dois_or_pmids: only explicit DOIs or PubMed IDs cited or shown.\n"
     "   - cites_meta_analysis, cites_human_rct, is_trained_population: true only when explicitly "
@@ -232,6 +235,8 @@ class ExtractedClaim(BaseModel):
     claim: str = Field(min_length=10, max_length=320)
     variable_slug: GuidelineSlugStr
     evidence_context: str = Field(min_length=5, max_length=320)
+    start_seconds: int | None = Field(default=None, ge=0)
+    stance: ClaimStanceLiteral | None = Field(default=None)
 
 
 class ProposedGuidelineDiff(BaseModel):
@@ -921,9 +926,35 @@ def build_claims_search_text(claims: Sequence[ExtractedClaim]) -> str:
     return " ".join(parts).strip()
 
 
+def clamp_start_seconds(
+    start_seconds: int | None,
+    duration_seconds: int | None,
+) -> int | None:
+    """Validate and clamp an optional claim timestamp to ``0 <= t <= duration_seconds``."""
+    if start_seconds is None:
+        return None
+    if start_seconds < 0:
+        return None
+    if duration_seconds is not None and duration_seconds > 0 and start_seconds > duration_seconds:
+        return duration_seconds
+    return start_seconds
+
+
 def _segments_to_text(segments: Sequence[NormalizedTranscriptSegment]) -> str:
-    """Join normalized caption segments in memory for Gemini synthesis only."""
-    return " ".join(seg.text.strip() for seg in segments if seg.text.strip())
+    """Join normalized caption segments with compact timestamp anchors in memory for Gemini synthesis only."""
+    parts: list[str] = []
+    last_marker: int | None = None
+    for seg in segments:
+        text = seg.text.strip()
+        if not text:
+            continue
+        sec = int(max(0, seg.start))
+        if last_marker is None or (sec - last_marker) >= 15:
+            parts.append(f"[{sec}s] {text}")
+            last_marker = sec
+        else:
+            parts.append(text)
+    return " ".join(parts)
 
 
 def _resolve_active_slugs(guidelines: Sequence[GuidelineRow]) -> frozenset[str]:
@@ -1143,7 +1174,16 @@ def extract_video_with_gemini(
         dict.fromkeys(slug for slug in extraction.matched_guideline_slugs if slug in active_slugs)
     )
     filtered_claims = [
-        claim for claim in extraction.extracted_claims if claim.variable_slug in active_slugs
+        claim.model_copy(
+            update={
+                "start_seconds": clamp_start_seconds(
+                    claim.start_seconds,
+                    video.duration_seconds,
+                )
+            }
+        )
+        for claim in extraction.extracted_claims
+        if claim.variable_slug in active_slugs
     ]
     filtered_diffs = [
         diff for diff in extraction.proposed_guideline_diffs if diff.guideline_slug in active_slugs

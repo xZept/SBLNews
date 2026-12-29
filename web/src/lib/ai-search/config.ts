@@ -19,6 +19,8 @@ export interface AiSearchTierConfig {
 
 export interface AiSearchConfig {
   dailyQuotaLimit: number;
+  anonDailyQuotaLimit: number;
+  anonBurstPerMin: number;
   cacheTtlDays: 7 | 30;
   tiers: AiSearchTierConfig;
 }
@@ -26,6 +28,8 @@ export interface AiSearchConfig {
 const DEFAULT_DAILY_QUOTA_LIMIT = 10;
 const MIN_DAILY_QUOTA_LIMIT = 1;
 const MAX_DAILY_QUOTA_LIMIT = 100;
+const DEFAULT_ANON_DAILY_QUOTA_LIMIT = 3;
+const DEFAULT_ANON_BURST_PER_MIN = 15;
 
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b";
 const DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
@@ -71,6 +75,18 @@ export function getAiSearchConfig(): AiSearchConfig {
       DEFAULT_DAILY_QUOTA_LIMIT,
       MIN_DAILY_QUOTA_LIMIT,
       MAX_DAILY_QUOTA_LIMIT
+    ),
+    anonDailyQuotaLimit: parseBoundedInt(
+      process.env.AI_ANON_DAILY_LIMIT,
+      DEFAULT_ANON_DAILY_QUOTA_LIMIT,
+      1,
+      20
+    ),
+    anonBurstPerMin: parseBoundedInt(
+      process.env.AI_ANON_BURST_PER_MIN,
+      DEFAULT_ANON_BURST_PER_MIN,
+      3,
+      120
     ),
     cacheTtlDays: parseCacheTtlDays(process.env.AI_CACHE_TTL_DAYS),
     tiers: {

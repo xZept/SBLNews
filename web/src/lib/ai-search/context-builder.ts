@@ -1,4 +1,8 @@
 import type { AiCitationStudy } from "@/lib/queries/projections";
+import {
+  formatTimestampLabel,
+  sanitizeTimestampSeconds,
+} from "@/lib/ai-search/timestamps";
 
 export const MAX_AI_CONTEXT_TOKENS = 1999;
 
@@ -106,9 +110,17 @@ function formatStudyBlock(
   const claims = (study.extracted_claims ?? [])
     .slice(0, limits.maxClaims)
     .map((item) => {
+      const safeSec = sanitizeTimestampSeconds(
+        item.start_seconds,
+        study.duration_seconds
+      );
+      const tsPrefix =
+        safeSec !== null && safeSec > 0
+          ? `[${formatTimestampLabel(safeSec)}] `
+          : "";
       const claimText = item.evidence_context
-        ? `${item.claim} (${item.evidence_context})`
-        : item.claim;
+        ? `${tsPrefix}${item.claim} (${item.evidence_context})`
+        : `${tsPrefix}${item.claim}`;
       return sanitizeAndCap(claimText, limits.claimItem);
     })
     .filter(Boolean);

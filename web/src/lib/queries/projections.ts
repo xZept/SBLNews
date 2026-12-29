@@ -198,10 +198,14 @@ export interface ResearchAnchor {
   pubmed_id: string | null;
 }
 
+export type ClaimStanceType = "agrees" | "dissents" | "nuanced";
+
 export interface ExtractedClaim {
   claim: string;
   variable_slug: string;
   evidence_context: string;
+  start_seconds?: number | null;
+  stance?: ClaimStanceType | null;
 }
 
 export interface CuratedChannel {
@@ -470,6 +474,7 @@ export interface AiCitationStudy {
   publication_year: number;
   published_at: string;
   primary_url: string;
+  duration_seconds?: number | null;
   primary_hub: GuidelineHubType;
   matched_guideline_slugs: string[];
   summary_takeaway: string;
@@ -482,6 +487,7 @@ export interface AiCitationStudy {
 export interface AiQuotaStatus {
   allowed: boolean;
   isAdmin: boolean;
+  isAnonymous?: boolean;
   dailyLimit: number;
   usedToday: number;
   remainingToday: number;

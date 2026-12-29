@@ -127,8 +127,7 @@ export function AiSearchWorkspace({
   const [trainedOnly, setTrainedOnly] = React.useState(initialTrainedOnly);
   const [synthesisPanelOpen, setSynthesisPanelOpen] =
     React.useState(initialAiActive);
-  const [oauthPromptOpen, setOauthPromptOpen] =
-    React.useState(initialAiActive);
+  const [oauthPromptOpen, setOauthPromptOpen] = React.useState(false);
   const [validationError, setValidationError] = React.useState<string | null>(
     null
   );
@@ -155,7 +154,7 @@ export function AiSearchWorkspace({
   }, [guidelines]);
 
   React.useEffect(() => {
-    if (authLoading || !profile || quota !== null) {
+    if (authLoading || quota !== null) {
       return;
     }
 
@@ -267,12 +266,31 @@ export function AiSearchWorkspace({
             return;
           }
 
+          if (
+            response.status === 429 &&
+            payload.error === "ANON_QUOTA_EXCEEDED"
+          ) {
+            setOauthPromptOpen(true);
+            setSynthesis({
+              ...INITIAL_SYNTHESIS_STATE,
+              submittedQuery: trimmed,
+              errorMessage:
+                payload.message ??
+                "You've used your 3 free Ask AI questions for this 24-hour window. Sign in for 10 daily syntheses.",
+              canRetry: false,
+            });
+            return;
+          }
+
           if (response.status === 429 || payload.error === "QUOTA_EXCEEDED") {
             setSynthesis({
               ...INITIAL_SYNTHESIS_STATE,
               submittedQuery: trimmed,
-              errorMessage: formatUtcResetNotice(payload.quota),
-              canRetry: false,
+              errorMessage:
+                payload.error === "RATE_LIMITED" && payload.message
+                  ? payload.message
+                  : formatUtcResetNotice(payload.quota),
+              canRetry: payload.error === "RATE_LIMITED",
             });
             return;
           }
@@ -388,8 +406,6 @@ export function AiSearchWorkspace({
   React.useEffect(() => {
     if (
       initialAiActive &&
-      !authLoading &&
-      profile &&
       initialQuery.trim().length >= AI_QUERY_MIN_LENGTH &&
       !autoTriggeredRef.current
     ) {
@@ -397,7 +413,7 @@ export function AiSearchWorkspace({
       setSynthesisPanelOpen(true);
       void runAiSynthesis(initialQuery);
     }
-  }, [authLoading, initialAiActive, initialQuery, profile, runAiSynthesis]);
+  }, [initialAiActive, initialQuery, runAiSynthesis]);
 
   React.useEffect(() => {
     return () => {
@@ -425,15 +441,6 @@ export function AiSearchWorkspace({
   }
 
   function handleAskAiClick() {
-    if (authLoading) {
-      return;
-    }
-    if (!profile) {
-      setValidationError(null);
-      setOauthPromptOpen(true);
-      return;
-    }
-
     const trimmed = query.trim();
     if (trimmed.length < AI_QUERY_MIN_LENGTH) {
       setValidationError(
@@ -461,7 +468,6 @@ export function AiSearchWorkspace({
 
   const showSynthesisPanel =
     synthesisPanelOpen &&
-    Boolean(profile) &&
     (synthesis.isStreaming ||
       Boolean(synthesis.answerMarkdown) ||
       Boolean(synthesis.emptyMessage) ||
@@ -527,7 +533,7 @@ export function AiSearchWorkspace({
                 <span>{synthesis.isStreaming ? "SYNTHESIZING..." : "ASK AI"}</span>
               </button>
 
-              {profile && quota && (
+              {quota && (
                 <span
                   data-testid="ai-quota-badge"
                   className={cn(
@@ -541,7 +547,9 @@ export function AiSearchWorkspace({
                 >
                   {quota.isAdmin
                     ? "ADMIN • UNLIMITED"
-                    : `${quota.remainingToday}/${quota.dailyLimit} LEFT TODAY`}
+                    : quota.isAnonymous || !profile
+                      ? `${quota.remainingToday}/${quota.dailyLimit} FREE LEFT`
+                      : `${quota.remainingToday}/${quota.dailyLimit} LEFT TODAY`}
                 </span>
               )}
 

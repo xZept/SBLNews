@@ -152,6 +152,41 @@ export async function getCachedAiSynthesis(
   };
 }
 
+/**
+ * Server-side cache lookup using `service_role` RPC so anonymous visitors can
+ * receive pre-cached syntheses without granting `anon` direct table SELECT.
+ */
+export async function getCachedAiSynthesisServer(
+  serviceClient: SupabaseClient,
+  cacheKey: string
+): Promise<CachedAiSynthesis | null> {
+  const { data, error } = await serviceClient.rpc(
+    "get_cached_ai_synthesis_server",
+    {
+      p_cache_key: cacheKey,
+    }
+  );
+
+  if (error) {
+    console.error("get_cached_ai_synthesis_server failed:", error.message);
+    return null;
+  }
+
+  const row = extractFirstRow<CacheRpcRow>(data);
+  if (!row) return null;
+
+  return {
+    cacheKey: row.cache_key,
+    normalizedQuery: row.normalized_query,
+    filterSignature: row.filter_signature,
+    answerMarkdown: row.answer_markdown,
+    citations: Array.isArray(row.citations) ? row.citations : [],
+    tierUsed: row.tier_used,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+  };
+}
+
 export async function putCachedAiSynthesis(
   supabase: SupabaseClient,
   params: {

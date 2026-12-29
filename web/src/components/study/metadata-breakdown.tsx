@@ -9,6 +9,11 @@ import { Card } from "@/components/ui/card";
 import { UpvoteButton } from "@/components/feed/upvote-button";
 import { StudyShareMenu } from "@/components/social/study-share-menu";
 import { VideoEmbedPlayer } from "@/components/study/video-embed-player";
+import {
+  buildYouTubeTimestampUrl,
+  formatTimestampLabel,
+  sanitizeTimestampSeconds,
+} from "@/lib/ai-search/timestamps";
 import { APP_COPY, buildGymFloorBullets } from "@/lib/copy";
 import type { CreatorVideoDetail } from "@/lib/queries/projections";
 import {
@@ -22,6 +27,7 @@ interface MetadataBreakdownProps {
   study: CreatorVideoDetail;
   initialVoted: boolean;
   initialBookmarked?: boolean;
+  initialStartSeconds?: number | null;
   guidelineNameBySlug?: Readonly<Record<string, string>>;
 }
 
@@ -57,9 +63,23 @@ export function MetadataBreakdown({
   study,
   initialVoted,
   initialBookmarked = false,
+  initialStartSeconds = null,
   guidelineNameBySlug,
 }: MetadataBreakdownProps) {
   const { mode, isNerdMode } = useDisplayMode();
+  const [activeStartSeconds, setActiveStartSeconds] = React.useState<
+    number | null
+  >(() => sanitizeTimestampSeconds(initialStartSeconds, study.duration_seconds));
+  const [autoplayOnSeek, setAutoplayOnSeek] = React.useState(false);
+  const playerRef = React.useRef<HTMLDivElement>(null);
+
+  function handleJumpToTimestamp(seconds: number) {
+    const safeSec = sanitizeTimestampSeconds(seconds, study.duration_seconds);
+    if (safeSec === null) return;
+    setActiveStartSeconds(safeSec);
+    setAutoplayOnSeek(true);
+    playerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
   const hubVariant = getHubBadgeVariant(study.primary_hub);
   const evidenceBadges = getCreatorVideoBadges(study, mode);
   const durationLabel = formatDurationMinutes(study.duration_seconds);
@@ -138,13 +158,15 @@ export function MetadataBreakdown({
       </div>
 
       {/* Official YouTube Privacy-Enhanced Embed Player */}
-      <div className="mt-5">
+      <div ref={playerRef} className="mt-5">
         <VideoEmbedPlayer
           youtubeVideoId={study.youtube_video_id}
           title={study.title}
           creatorName={study.creator_name}
           channelUrl={study.channel_url}
           primaryUrl={study.primary_url}
+          startSeconds={activeStartSeconds}
+          autoplayOnSeek={autoplayOnSeek}
         />
       </div>
 
@@ -163,9 +185,27 @@ export function MetadataBreakdown({
               {APP_COPY.gymFloorActionHeading}
             </h3>
             <ul className="mt-2.5 max-w-[70ch] list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink">
-              {gymFloorBullets.map((bullet, idx) => (
-                <li key={idx}>{bullet}</li>
-              ))}
+              {gymFloorBullets.map((bullet, idx) => {
+                const matchedClaim = study.extracted_claims?.[idx];
+                const claimSec = sanitizeTimestampSeconds(
+                  matchedClaim?.start_seconds,
+                  study.duration_seconds
+                );
+                return (
+                  <li key={idx}>
+                    <span>{bullet}</span>
+                    {claimSec !== null && (
+                      <button
+                        type="button"
+                        onClick={() => handleJumpToTimestamp(claimSec)}
+                        className="ml-2 inline-flex items-center rounded-sm border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] font-bold text-accent hover:bg-accent hover:text-accent-ink cursor-pointer"
+                      >
+                        &#9654; {formatTimestampLabel(claimSec)}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -183,31 +223,63 @@ export function MetadataBreakdown({
               Detailed Claims &amp; Context
             </h2>
             <ul className="mt-3 space-y-3">
-              {study.extracted_claims.map((item, idx) => (
-                <li
-                  key={`${item.variable_slug}-${idx}`}
-                  className="rounded-sm border border-divider bg-canvas p-3.5"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    {item.variable_slug && (
-                      <Badge variant="default">
-                        {resolveGuidelineLabel(
-                          item.variable_slug,
-                          guidelineNameBySlug
+              {study.extracted_claims.map((item, idx) => {
+                const claimSec = sanitizeTimestampSeconds(
+                  item.start_seconds,
+                  study.duration_seconds
+                );
+                return (
+                  <li
+                    key={`${item.variable_slug}-${idx}`}
+                    className="rounded-sm border border-divider bg-canvas p-3.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.variable_slug && (
+                          <Badge variant="default">
+                            {resolveGuidelineLabel(
+                              item.variable_slug,
+                              guidelineNameBySlug
+                            )}
+                          </Badge>
                         )}
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="mt-2 max-w-[70ch] text-sm font-medium leading-relaxed text-ink">
-                    {item.claim}
-                  </p>
-                  {item.evidence_context && (
-                    <p className="mt-1.5 max-w-[70ch] font-mono text-xs text-muted">
-                      Context: {item.evidence_context}
+                      </div>
+                      {claimSec !== null && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleJumpToTimestamp(claimSec)}
+                            className="inline-flex items-center gap-1 rounded-sm border-[1.5px] border-border bg-surface px-2 py-0.5 font-mono text-[11px] font-bold text-ink shadow-control transition-transform duration-75 hover:bg-accent hover:text-accent-ink active:translate-x-[1px] active:translate-y-[1px] cursor-pointer"
+                          >
+                            <span>&#9654; {formatTimestampLabel(claimSec)}</span>
+                          </button>
+                          <a
+                            href={buildYouTubeTimestampUrl(
+                              study.primary_url,
+                              claimSec,
+                              study.duration_seconds
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open YouTube at ${formatTimestampLabel(claimSec)}`}
+                            className="inline-flex items-center rounded-sm border border-divider bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted hover:text-accent"
+                          >
+                            YT &#8599;
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                    <p className="mt-2 max-w-[70ch] text-sm font-medium leading-relaxed text-ink">
+                      {item.claim}
                     </p>
-                  )}
-                </li>
-              ))}
+                    {item.evidence_context && (
+                      <p className="mt-1.5 max-w-[70ch] font-mono text-xs text-muted">
+                        Context: {item.evidence_context}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

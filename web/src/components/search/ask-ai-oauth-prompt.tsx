@@ -119,7 +119,7 @@ export function AskAiOAuthPrompt({
         <div className="flex items-center gap-2">
           <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="font-pixel text-[11px] font-bold uppercase tracking-wider">
-            QUEST GATE • OAUTH REQUIRED
+            FREE LIMIT REACHED • SIGN IN FOR MORE
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -142,12 +142,13 @@ export function AskAiOAuthPrompt({
 
       <div className="space-y-1.5">
         <h3 className="font-pixel text-sm font-bold uppercase tracking-wide text-ink sm:text-base">
-          Sign in to use Ask AI Synthesis
+          Unlock 10 daily Ask AI answers &amp; Saved Library sync
         </h3>
         <p className="max-w-[68ch] text-sm leading-relaxed text-body">
-          Signed-in members get 10 free citation-grounded AI syntheses per day
-          across curated creator videos. Standard keyword, semantic, and filter
-          search remains 100% public and unlimited.
+          You&apos;ve used your 3 free uncached guest questions for this 24-hour
+          window. Sign in free with Google or GitHub to get 10 daily syntheses,
+          synced bookmarks across devices, and activity history. Standard search
+          and cached answers remain open anytime.
         </p>
       </div>
 
