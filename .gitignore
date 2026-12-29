@@ -40,3 +40,7 @@ Thumbs.db
 # Supabase local
 supabase/.branches/
 supabase/.temp/
+
+# Local workflow prompts
+.agents/workflows/sblnews-prelaunch.md
+
