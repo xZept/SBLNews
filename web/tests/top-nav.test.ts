@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
@@ -143,7 +143,11 @@ describe("TopNav admin RBAC visibility (rbac-issue)", () => {
   });
 });
 
-describe("TopNav Friends & Chat drawer trigger", () => {
+describe("TopNav Friends & Chat drawer trigger (gated by NEXT_PUBLIC_ENABLE_SOCIAL_FEATURES)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   const SIGNED_IN_PROFILE = {
     id: "11111111-1111-4111-8111-111111111111",
     display_name: "Test Lifter",
@@ -159,7 +163,23 @@ describe("TopNav Friends & Chat drawer trigger", () => {
     updated_at: "2026-11-28T00:00:00Z",
   };
 
-  it("does not render the Friends and Chat drawer trigger when signed out", () => {
+  it("hides the Friends and Chat drawer trigger by default when NEXT_PUBLIC_ENABLE_SOCIAL_FEATURES is unset/false", () => {
+    mockUseAccountProfile.mockReturnValueOnce({
+      profile: SIGNED_IN_PROFILE,
+      email: "lifter@example.com",
+      loading: false,
+      theme: "light",
+      setThemeLocalAndPersist: async () => {},
+      refreshAccountProfile: async () => {},
+      signOutAndResetTheme: async () => {},
+    });
+
+    const html = renderToStaticMarkup(React.createElement(TopNav));
+    expect(html).not.toContain("Open Friends and Chat");
+  });
+
+  it("does not render the Friends and Chat drawer trigger when signed out even if social flag is enabled", () => {
+    vi.stubEnv("NEXT_PUBLIC_ENABLE_SOCIAL_FEATURES", "true");
     mockUseAccountProfile.mockReturnValueOnce({
       profile: null,
       email: null,
@@ -175,7 +195,8 @@ describe("TopNav Friends & Chat drawer trigger", () => {
     expect(html).toContain("Sign in with Google");
   });
 
-  it("renders the Friends and Chat drawer trigger without unread badge when totalBadge is 0", () => {
+  it("renders the Friends and Chat drawer trigger without unread badge when social flag is true and totalBadge is 0", () => {
+    vi.stubEnv("NEXT_PUBLIC_ENABLE_SOCIAL_FEATURES", "true");
     mockUseAccountProfile.mockReturnValueOnce({
       profile: SIGNED_IN_PROFILE,
       email: "lifter@example.com",
@@ -206,7 +227,8 @@ describe("TopNav Friends & Chat drawer trigger", () => {
     expect(html).not.toContain("unread)");
   });
 
-  it("renders unread badge count and caps display at 99+", () => {
+  it("renders unread badge count and caps display at 99+ when social flag is true", () => {
+    vi.stubEnv("NEXT_PUBLIC_ENABLE_SOCIAL_FEATURES", "true");
     mockUseAccountProfile.mockReturnValueOnce({
       profile: SIGNED_IN_PROFILE,
       email: "lifter@example.com",
@@ -246,8 +268,8 @@ describe("TopNav Friends & Chat drawer trigger", () => {
   });
 });
 
-describe("TopNav navigation links (006-relocate-search-ask-ai)", () => {
-  it("renders Feed, Guidelines, and Methodology and omits /search in both desktop and mobile navbars", () => {
+describe("TopNav navigation links & DisplayModeToggle", () => {
+  it("renders Feed, Playbook, Saved, Methodology, and Gym-Floor/Nerd toggle while omitting /search", () => {
     const html = renderToStaticMarkup(React.createElement(TopNav));
 
     const desktopNavMatch = html.match(
@@ -264,11 +286,16 @@ describe("TopNav navigation links (006-relocate-search-ask-ai)", () => {
       expect(navHtml).toContain('href="/"');
       expect(navHtml).toContain("Feed");
       expect(navHtml).toContain('href="/guidelines"');
-      expect(navHtml).toContain("Guidelines");
+      expect(navHtml).toContain("Playbook");
+      expect(navHtml).toContain('href="/profile?tab=saved"');
+      expect(navHtml).toContain("Saved");
       expect(navHtml).toContain('href="/methodology"');
       expect(navHtml).toContain("Methodology");
       expect(navHtml).not.toContain('href="/search"');
       expect(navHtml).not.toContain(">Search<");
     }
+
+    expect(html).toContain("Gym-Floor");
+    expect(html).toContain("Nerd");
   });
 });

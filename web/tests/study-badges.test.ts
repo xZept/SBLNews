@@ -62,7 +62,7 @@ describe("getStudyEmblemConfig", () => {
     expect(emblem).toEqual({
       bgClassName: "bg-badge-trained",
       icon: "barbell",
-      label: "Trained Focus",
+      label: "Intermediate+",
     });
   });
 
@@ -141,11 +141,22 @@ describe("getCreatorVideoBadges", () => {
       },
       {
         key: "is_trained_population",
-        label: "Trained Focus",
+        label: "Intermediate+",
         variant: "trained",
         bgClassName: "bg-badge-trained",
       },
     ]);
+
+    const nerdBadges = getCreatorVideoBadges(
+      {
+        has_research_anchor: false,
+        cites_meta_analysis: false,
+        cites_human_rct: false,
+        is_trained_population: true,
+      },
+      "nerd"
+    );
+    expect(nerdBadges[0]?.label).toBe("Trained Population");
   });
 
   it("filters out false flags and returns empty array when none are set", () => {

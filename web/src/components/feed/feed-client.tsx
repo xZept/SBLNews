@@ -197,6 +197,9 @@ export function FeedClient({
   const [votedStudyIds, setVotedStudyIds] = React.useState<Set<string>>(
     () => new Set()
   );
+  const [bookmarkedStudyIds, setBookmarkedStudyIds] = React.useState<
+    Set<string>
+  >(() => new Set());
 
   const isFirstServerSyncRef = React.useRef(true);
   const requestIdRef = React.useRef(0);
@@ -301,12 +304,21 @@ export function FeedClient({
       const supabase = createClient();
       supabase.auth.getUser().then(async ({ data }) => {
         if (!mounted || !data.user) return;
-        const { data: votes } = await supabase
-          .from("votes")
-          .select("study_id")
-          .eq("user_id", data.user.id);
+        const [{ data: votes }, { data: bookmarks }] = await Promise.all([
+          supabase
+            .from("votes")
+            .select("study_id")
+            .eq("user_id", data.user.id),
+          supabase
+            .from("user_bookmarks")
+            .select("study_id")
+            .eq("user_id", data.user.id),
+        ]);
         if (mounted && votes) {
           setVotedStudyIds(new Set(votes.map((v) => v.study_id)));
+        }
+        if (mounted && bookmarks) {
+          setBookmarkedStudyIds(new Set(bookmarks.map((b) => b.study_id)));
         }
       });
     } catch {
@@ -462,6 +474,7 @@ export function FeedClient({
               key={study.id}
               study={study}
               initialVoted={votedStudyIds.has(study.id)}
+              initialBookmarked={bookmarkedStudyIds.has(study.id)}
               guidelineNameBySlug={guidelineNameBySlug}
             />
           ))}

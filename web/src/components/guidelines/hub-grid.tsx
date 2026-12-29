@@ -1,12 +1,9 @@
-import { Badge } from "@/components/ui/badge";
+import { ConfidenceBadge } from "@/components/guidelines/confidence-badge";
 import {
   PixelEmblemTile,
   type PixelEmblemIcon,
 } from "@/components/ui/pixel-emblem-tile";
-import type {
-  EvidenceGradeType,
-  GuidelineHubType,
-} from "@/lib/queries/projections";
+import type { GuidelineHubType } from "@/lib/queries/projections";
 import type { GuidelineWithAnchors } from "@/lib/queries/guidelines";
 
 const HUB_DEFINITIONS: Array<{
@@ -37,19 +34,6 @@ const HUB_DEFINITIONS: Array<{
     icon: "recovery",
   },
 ];
-
-function gradeBadgeVariant(grade: EvidenceGradeType) {
-  switch (grade) {
-    case "A":
-      return "meta" as const;
-    case "B":
-      return "rct" as const;
-    case "C":
-      return "trained" as const;
-    case "D":
-      return "abstract" as const;
-  }
-}
 
 interface HubGridProps {
   guidelines: GuidelineWithAnchors[];
@@ -121,12 +105,7 @@ export function HubGrid({ guidelines }: HubGridProps) {
                               {item.practical_prescription}
                             </div>
                           </div>
-                          <Badge
-                            variant={gradeBadgeVariant(item.evidence_grade)}
-                            className="shrink-0"
-                          >
-                            GRADE {item.evidence_grade}
-                          </Badge>
+                          <ConfidenceBadge grade={item.evidence_grade} />
                         </a>
                       </li>
                     ))}

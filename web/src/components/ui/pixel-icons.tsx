@@ -282,6 +282,21 @@ export const TerminalCrystal = createPixelIcon(
   "text-accent"
 );
 
+export const Bookmark = createPixelIcon(
+  "Bookmark",
+  <path d="M3 1h10v2H3V1zM3 3h2v12H3V3zm8 0h2v12h-2V3zM5 12h2v2H5v-2zm4 0h2v2H9v-2zm-2-2h2v2H7v-2z" />
+);
+
+export const BookmarkFilled = createPixelIcon(
+  "BookmarkFilled",
+  <path d="M3 1h10v14h-2v-2H9v-2H7v2H5v2H3V1z" />
+);
+
+export const Glasses = createPixelIcon(
+  "Glasses",
+  <path d="M1 5h6v5H1V5zm8 0h6v5H9V5zM3 7v1h2V7H3zm8 0v1h2V7h-2zM7 6h2v2H7V6z" />
+);
+
 export const PillarSources = BookOpen;
 export const PillarRubric = ShieldCheck;
 export const PillarInspection = Eye;

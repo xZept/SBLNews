@@ -2,10 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, Eye, MessageSquare, ThumbsUp, Trash2 } from "@/components/ui/pixel-icons";
+import { ArrowUpRight, BookmarkFilled, Eye, MessageSquare, ThumbsUp, Trash2 } from "@/components/ui/pixel-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  loadMoreBookmarksAction,
+  removeBookmarkAction,
+} from "@/lib/actions/bookmarks";
 import {
   clearRecentStudyViewsAction,
   loadMoreCommentHistoryAction,
@@ -15,6 +19,7 @@ import {
 import type {
   ActivityVisibilityType,
   CursorPage,
+  ProfileBookmarkStudyItem,
   ProfileCommentHistoryItem,
   ProfileRecentViewItem,
   ProfileUpvotedStudyItem,
@@ -25,11 +30,13 @@ import {
   formatGuidelineHub,
   getHubBadgeVariant,
 } from "@/lib/queries/study-badges";
+import type { BookmarksCursor } from "@/lib/validations/bookmarks";
 import type { UpvotedStudiesCursor } from "@/lib/validations/profile";
 
 interface ProfileActivityListsProps {
   userId: string;
   mode?: "private" | "public";
+  initialBookmarks?: CursorPage<ProfileBookmarkStudyItem, BookmarksCursor>;
   initialComments: CursorPage<
     ProfileCommentHistoryItem,
     CommentHistoryPageCursor
@@ -98,6 +105,7 @@ function StudyActivityCard({
 export function ProfileActivityLists({
   userId,
   mode = "private",
+  initialBookmarks,
   initialComments,
   initialUpvotes,
   initialRecentViews = [],
@@ -105,6 +113,22 @@ export function ProfileActivityLists({
   canViewRecentViews = false,
   viewedStudiesVisibility = "private",
 }: ProfileActivityListsProps) {
+  const [bookmarks, setBookmarks] = React.useState(
+    initialBookmarks?.items ?? []
+  );
+  const [bookmarksCursor, setBookmarksCursor] = React.useState(
+    initialBookmarks?.nextCursor ?? null
+  );
+  const [bookmarksHasMore, setBookmarksHasMore] = React.useState(
+    initialBookmarks?.hasMore ?? false
+  );
+  const [loadingBookmarks, setLoadingBookmarks] = React.useState(false);
+  const [removingBookmarkId, setRemovingBookmarkId] = React.useState<
+    string | null
+  >(null);
+  const [bookmarksError, setBookmarksError] = React.useState<string | null>(
+    null
+  );
   const [comments, setComments] = React.useState(initialComments.items);
   const [commentsCursor, setCommentsCursor] = React.useState(
     initialComments.nextCursor
@@ -184,6 +208,44 @@ export function ProfileActivityLists({
       setUpvotesError("Failed to load more upvoted studies.");
     } finally {
       setLoadingUpvotes(false);
+    }
+  }
+
+  async function handleLoadMoreBookmarks() {
+    if (!bookmarksCursor || loadingBookmarks) return;
+    setLoadingBookmarks(true);
+    setBookmarksError(null);
+    try {
+      const result = await loadMoreBookmarksAction(bookmarksCursor);
+      if (!result.ok) {
+        setBookmarksError(result.message);
+        return;
+      }
+      setBookmarks((prev) => [...prev, ...result.page.items]);
+      setBookmarksCursor(result.page.nextCursor);
+      setBookmarksHasMore(result.page.hasMore);
+    } catch {
+      setBookmarksError("Failed to load more saved videos.");
+    } finally {
+      setLoadingBookmarks(false);
+    }
+  }
+
+  async function handleRemoveBookmark(studyId: string) {
+    if (removingBookmarkId) return;
+    setRemovingBookmarkId(studyId);
+    setBookmarksError(null);
+    try {
+      const result = await removeBookmarkAction({ studyId });
+      if (!result.ok) {
+        setBookmarksError(result.message);
+        return;
+      }
+      setBookmarks((prev) => prev.filter((item) => item.study_id !== studyId));
+    } catch {
+      setBookmarksError("Failed to remove bookmark.");
+    } finally {
+      setRemovingBookmarkId(null);
     }
   }
 
@@ -444,17 +506,95 @@ export function ProfileActivityLists({
     );
   }
 
+  const bookmarksListContent = (
+    <div className="space-y-3">
+      {bookmarks.length === 0 ? (
+        <div className="rounded-sm border border-divider bg-surface p-6 text-center">
+          <p className="font-display text-base font-bold text-ink">
+            No saved videos yet
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            Click Save on any Video Breakdown in the feed to build your personal
+            gym-floor library.
+          </p>
+          <div className="mt-4">
+            <Button asChild variant="primary" size="sm">
+              <Link href="/">Browse Feed</Link>
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-sm border border-divider bg-surface">
+          {bookmarks.map((item) => (
+            <div
+              key={item.study_id}
+              className="flex items-start justify-between gap-3 border-b border-divider last:border-b-0"
+            >
+              <div className="min-w-0 flex-1">
+                <StudyActivityCard
+                  studyId={item.study_id}
+                  timestampLabel="Saved"
+                  timestampIso={item.bookmarked_at}
+                  study={item.study}
+                />
+              </div>
+              <div className="shrink-0 pr-4 pt-4">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={removingBookmarkId === item.study_id}
+                  aria-label={`Remove ${item.study.title} from Saved Library`}
+                  onClick={() => void handleRemoveBookmark(item.study_id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Remove</span>
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {bookmarksError && (
+        <p
+          role="alert"
+          className="rounded-md border-2 border-accent-ink bg-badge-abstract px-3 py-2 font-mono text-xs font-semibold text-accent-ink"
+        >
+          {bookmarksError}
+        </p>
+      )}
+
+      {bookmarksHasMore && (
+        <div className="pt-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={loadingBookmarks}
+            onClick={() => void handleLoadMoreBookmarks()}
+          >
+            {loadingBookmarks ? "Loading..." : "Load more"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <section aria-label="Personal activity" className="space-y-4">
-      <Tabs defaultValue="upvotes">
+      <Tabs defaultValue="saved">
         <TabsList className="flex-wrap">
+          <TabsTrigger value="saved" className="gap-1.5">
+            <BookmarkFilled className="h-3.5 w-3.5" />
+            <span>Saved Library</span>
+          </TabsTrigger>
           <TabsTrigger value="upvotes" className="gap-1.5">
             <ThumbsUp className="h-3.5 w-3.5" />
-            <span>Upvoted Studies</span>
+            <span>Upvoted Videos</span>
           </TabsTrigger>
           <TabsTrigger value="recent" className="gap-1.5">
             <Eye className="h-3.5 w-3.5" />
-            <span>Recently Viewed Studies</span>
+            <span>Recently Viewed</span>
           </TabsTrigger>
           <TabsTrigger value="comments" className="gap-1.5">
             <MessageSquare className="h-3.5 w-3.5" />
@@ -462,6 +602,7 @@ export function ProfileActivityLists({
           </TabsTrigger>
         </TabsList>
 
+        <TabsContent value="saved">{bookmarksListContent}</TabsContent>
         <TabsContent value="upvotes">{upvotesListContent}</TabsContent>
         <TabsContent value="recent">{recentViewsContent}</TabsContent>
         <TabsContent value="comments">{commentListContent}</TabsContent>

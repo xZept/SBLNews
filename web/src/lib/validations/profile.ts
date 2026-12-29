@@ -12,6 +12,8 @@ export const CommunityRoleEnum = z.enum([
 
 export const ThemePreferenceEnum = z.enum(["light", "dark"]);
 
+export const DisplayModeEnum = z.enum(["gym-floor", "nerd"]);
+
 export const ActivityVisibilityEnum = z.enum(["private", "friends", "public"]);
 
 export const UpdateProfileSchema = z.object({
@@ -45,6 +47,10 @@ export const UpdateThemePreferenceSchema = z.object({
   themePreference: ThemePreferenceEnum,
 });
 
+export const UpdateDisplayModeSchema = z.object({
+  displayMode: DisplayModeEnum,
+});
+
 export const UpdateAvatarUrlSchema = z.object({
   avatarUrl: z
     .string()
@@ -70,6 +76,7 @@ export type UpdateActivityVisibilityInput = z.infer<
 >;
 export type RecordStudyViewInput = z.infer<typeof RecordStudyViewSchema>;
 export type UpdateThemePreferenceInput = z.infer<typeof UpdateThemePreferenceSchema>;
+export type UpdateDisplayModeInput = z.infer<typeof UpdateDisplayModeSchema>;
 export type UpdateAvatarUrlInput = z.infer<typeof UpdateAvatarUrlSchema>;
 export type UpvotedStudiesCursor = z.infer<typeof UpvotedStudiesCursorSchema>;
 export type CommentHistoryCursor = z.infer<typeof CommentHistoryCursorSchema>;

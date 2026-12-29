@@ -1,6 +1,10 @@
 import type { BadgeProps } from "@/components/ui/badge";
 import type { PixelEmblemIcon } from "@/components/ui/pixel-emblem-tile";
-import type { GuidelineHubType, StudySummary } from "@/lib/queries/projections";
+import type {
+  DisplayModeType,
+  GuidelineHubType,
+  StudySummary,
+} from "@/lib/queries/projections";
 
 export type CreatorVideoBadgeKey =
   | "has_research_anchor"
@@ -41,7 +45,7 @@ const CREATOR_VIDEO_BADGE_DEFINITIONS: ReadonlyArray<{
   },
   {
     key: "is_trained_population",
-    label: "Trained Focus",
+    label: "Intermediate+",
     variant: "trained",
     bgClassName: "bg-badge-trained",
   },
@@ -50,6 +54,8 @@ const CREATOR_VIDEO_BADGE_DEFINITIONS: ReadonlyArray<{
 /**
  * Maps creator-video boolean evidence attributes to Principle III pastel badge
  * tokens (`#BBF7D0`, `#A7F3D0`, `#BAE6FD`, `#FDE68A`).
+ * Shows plain-English `Intermediate+` in Gym-Floor Mode and `Trained Population`
+ * in Nerd Mode.
  */
 export function getCreatorVideoBadges(
   study: Pick<
@@ -58,9 +64,20 @@ export function getCreatorVideoBadges(
     | "cites_meta_analysis"
     | "cites_human_rct"
     | "is_trained_population"
-  >
+  >,
+  mode: DisplayModeType = "gym-floor"
 ): CreatorVideoBadge[] {
-  return CREATOR_VIDEO_BADGE_DEFINITIONS.filter((def) => Boolean(study[def.key]));
+  return CREATOR_VIDEO_BADGE_DEFINITIONS.filter((def) => Boolean(study[def.key])).map(
+    (def) => {
+      if (def.key === "is_trained_population") {
+        return {
+          ...def,
+          label: mode === "nerd" ? "Trained Population" : "Intermediate+",
+        };
+      }
+      return def;
+    }
+  );
 }
 
 const HUB_BADGE_VARIANTS: Record<
@@ -165,7 +182,7 @@ export function getStudyEmblemConfig(
     return {
       bgClassName: "bg-badge-trained",
       icon: "barbell",
-      label: "Trained Focus",
+      label: "Intermediate+",
     };
   }
 

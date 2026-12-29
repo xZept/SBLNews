@@ -300,7 +300,7 @@ export function AiSynthesisPanel({
                         <Badge variant="fulltext">Research Anchored</Badge>
                       )}
                       {study.is_trained_population && (
-                        <Badge variant="trained">Trained Focus</Badge>
+                        <Badge variant="trained">Intermediate+</Badge>
                       )}
                       {study.matched_guideline_slugs.slice(0, 3).map((slug) => (
                         <Badge key={slug} variant="default">

@@ -81,6 +81,7 @@ export default async function StudyDetailPage({ params }: StudyPageProps) {
 
   let currentUserId: string | null = null;
   let initialVoted = false;
+  let initialBookmarked = false;
 
   if (
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
@@ -93,13 +94,22 @@ export default async function StudyDetailPage({ params }: StudyPageProps) {
 
     if (user) {
       currentUserId = user.id;
-      const { data: voteRow } = await supabase
-        .from("votes")
-        .select("study_id")
-        .eq("study_id", id)
-        .eq("user_id", user.id)
-        .maybeSingle();
+      const [{ data: voteRow }, { data: bookmarkRow }] = await Promise.all([
+        supabase
+          .from("votes")
+          .select("study_id")
+          .eq("study_id", id)
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("user_bookmarks")
+          .select("study_id")
+          .eq("study_id", id)
+          .eq("user_id", user.id)
+          .maybeSingle(),
+      ]);
       initialVoted = Boolean(voteRow);
+      initialBookmarked = Boolean(bookmarkRow);
     }
   }
 
@@ -118,7 +128,11 @@ export default async function StudyDetailPage({ params }: StudyPageProps) {
         </Link>
       </div>
 
-      <MetadataBreakdown study={study} initialVoted={initialVoted} />
+      <MetadataBreakdown
+        study={study}
+        initialVoted={initialVoted}
+        initialBookmarked={initialBookmarked}
+      />
 
       <DiscussionThread
         studyId={study.id}

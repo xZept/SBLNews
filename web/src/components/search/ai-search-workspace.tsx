@@ -669,6 +669,7 @@ export function AiSearchWorkspace({
 
             <label
               htmlFor="filter-trained-only"
+              title="Academic filter: Trained Population focus"
               className="flex cursor-pointer items-center gap-2.5 rounded-md border-2 border-border bg-canvas px-3 py-2 font-mono text-xs font-semibold text-ink shadow-control"
             >
               <input
@@ -680,7 +681,7 @@ export function AiSearchWorkspace({
                 onChange={(e) => setTrainedOnly(e.target.checked)}
                 className="h-4 w-4 accent-ink"
               />
-              <span>Trained Focus</span>
+              <span>Experience Level: Intermediate+</span>
             </label>
           </div>
         </form>

@@ -41,6 +41,8 @@ export type CommunityRoleType =
 
 export type ThemePreferenceType = "light" | "dark";
 
+export type DisplayModeType = "gym-floor" | "nerd";
+
 export type ActivityVisibilityType = "private" | "friends" | "public";
 
 export type FriendshipStatusType = "pending" | "accepted" | "blocked";
@@ -153,6 +155,20 @@ export const PROFILE_UPVOTED_STUDY_COLUMNS = `
   )
 ` as const;
 
+export const PROFILE_BOOKMARK_STUDY_COLUMNS = `
+  study_id,
+  created_at,
+  study:studies!user_bookmarks_study_id_fkey (
+    id,
+    youtube_video_id,
+    title,
+    creator_name,
+    publication_year,
+    published_at,
+    primary_hub
+  )
+` as const;
+
 export type PublicationStatusType = "pending" | "published" | "rejected";
 
 export type GuidelineHubType =
@@ -228,6 +244,7 @@ export interface PublicProfile {
 
 export interface AccountProfile extends PublicProfile {
   theme_preference: ThemePreferenceType;
+  display_mode?: DisplayModeType;
   upvoted_studies_visibility: ActivityVisibilityType;
   viewed_studies_visibility: ActivityVisibilityType;
   role: UserRole;
@@ -291,6 +308,12 @@ export interface DirectMessageItem {
 export interface ProfileUpvotedStudyItem {
   study_id: string;
   voted_at: string;
+  study: ProfileVideoCardSummary;
+}
+
+export interface ProfileBookmarkStudyItem {
+  study_id: string;
+  bookmarked_at: string;
   study: ProfileVideoCardSummary;
 }
 

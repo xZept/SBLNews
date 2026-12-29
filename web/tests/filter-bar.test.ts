@@ -32,6 +32,17 @@ vi.mock("../src/components/layout/account-profile-provider", () => ({
   }),
 }));
 
+const mockUseDisplayMode = vi.fn(() => ({
+  mode: "gym-floor" as "gym-floor" | "nerd",
+  isNerdMode: false,
+  setMode: async () => {},
+  toggleMode: async () => {},
+}));
+
+vi.mock("../src/components/layout/display-mode-provider", () => ({
+  useDisplayMode: () => mockUseDisplayMode(),
+}));
+
 import {
   FeedFilterProvider,
   useFeedFilter,
@@ -96,27 +107,25 @@ describe("FilterBar relocated Search & Ask AI split row", () => {
     expect(html).toContain("ASK AI");
   });
 
-  it("places the search split row at the top before sort/time selects + Research Anchored + Trained Focus + training hub in full mode", () => {
+  it("places the search split row at the top before sort/time/experience selects and training hub in full mode", () => {
     const html = renderFilterBar();
     const splitRowIdx = html.indexOf("sm:grid-cols-4");
     const sortIdx = html.indexOf('id="feed-sort"');
     const timeRangeIdx = html.indexOf('id="feed-time-range"');
-    const researchAnchoredIdx = html.indexOf("Research Anchored");
-    const trainedIdx = html.indexOf("Trained Focus");
+    const experienceIdx = html.indexOf('id="feed-experience-level"');
     const hubGroupIdx = html.indexOf('aria-label="Filter by training hub"');
 
     expect(splitRowIdx).toBeGreaterThan(-1);
     expect(sortIdx).toBeGreaterThan(splitRowIdx);
     expect(timeRangeIdx).toBeGreaterThan(sortIdx);
-    expect(researchAnchoredIdx).toBeGreaterThan(timeRangeIdx);
-    expect(trainedIdx).toBeGreaterThan(researchAnchoredIdx);
-    expect(hubGroupIdx).toBeGreaterThan(trainedIdx);
+    expect(experienceIdx).toBeGreaterThan(timeRangeIdx);
+    expect(hubGroupIdx).toBeGreaterThan(experienceIdx);
 
-    const inlineRowSlice = html.slice(researchAnchoredIdx, hubGroupIdx);
+    const inlineRowSlice = html.slice(experienceIdx, hubGroupIdx);
     expect(inlineRowSlice).not.toContain("Ask AI");
   });
 
-  it("renders sort and time range selects with all options and removes legacy Daily/Weekly/Top Radix tab triggers", () => {
+  it("renders sort, plain-English time range (This Week..All Time), and Experience Level controls while removing Past Hour / Past 24 Hours", () => {
     const html = renderFilterBar();
 
     const sortSelectMatch = html.match(
@@ -135,22 +144,33 @@ describe("FilterBar relocated Search & Ask AI split row", () => {
     );
     expect(timeSelectMatch).not.toBeNull();
     const timeSelectHtml = timeSelectMatch![1];
-    expect(timeSelectHtml).toContain('<option value="hour">Past Hour</option>');
-    expect(timeSelectHtml).toContain('<option value="day">Past 24 Hours</option>');
-    expect(timeSelectHtml).toContain('<option value="week">Past Week</option>');
-    expect(timeSelectHtml).toContain('<option value="month">Past Month</option>');
-    expect(timeSelectHtml).toContain('<option value="year">Past Year</option>');
+    expect(timeSelectHtml).not.toContain("Past Hour");
+    expect(timeSelectHtml).not.toContain("Past 24 Hours");
+    expect(timeSelectHtml).toContain('<option value="week">This Week</option>');
+    expect(timeSelectHtml).toContain('<option value="month">This Month</option>');
+    expect(timeSelectHtml).toContain('<option value="year">This Year</option>');
     expect(timeSelectHtml).toContain('<option value="all" selected="">All Time</option>');
 
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain('role="tab"');
-    expect(html).not.toContain(">Daily<");
-    expect(html).not.toContain(">Weekly<");
-    expect(html).not.toMatch(/<button[^>]*>Top<\/button>/);
+    expect(html).toContain("Experience Level");
+    expect(html).toContain("Beginner");
+    expect(html).toContain("Intermediate+");
+    // Research Anchored is hidden in default Gym-Floor Mode
+    expect(html).not.toContain("Research Anchored");
+  });
 
-    // Trained Focus and Research Anchored toggles remain preserved (FR-005)
+  it("unlocks Research Anchored and Trained Population academic hint in Nerd Mode", () => {
+    mockUseDisplayMode.mockReturnValueOnce({
+      mode: "nerd",
+      isNerdMode: true,
+      setMode: async () => {},
+      toggleMode: async () => {},
+    });
+
+    const html = renderFilterBar();
     expect(html).toContain("Research Anchored");
-    expect(html).toContain("Trained Focus");
+    expect(html).toContain("Trained Population");
   });
 
   it("serializes standard search vs Ask AI return paths with hub, guidelineSlug, channelId, researchAnchoredOnly, and trainedOnly", () => {
@@ -280,7 +300,7 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     expect(html).not.toContain('aria-label="Feed filters"');
     expect(html).not.toContain("QUEST BOARD");
     expect(html).not.toContain("Research Anchored");
-    expect(html).not.toContain("Trained Focus");
+    expect(html).not.toContain("Experience Level");
     expect(html).not.toContain('aria-label="Filter by training hub"');
   });
 
@@ -293,11 +313,7 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     expect(html).toContain('id="feed-sort"');
     expect(html).toContain('id="feed-time-range"');
     expect(html).not.toContain('role="tab"');
-    expect(html).not.toContain(">Daily<");
-    expect(html).not.toContain(">Weekly<");
-    expect(html).not.toMatch(/<button[^>]*>Top<\/button>/);
-    expect(html).toContain("Research Anchored");
-    expect(html).toContain("Trained Focus");
+    expect(html).toContain("Experience Level");
     expect(html).toContain('aria-label="Filter by training hub"');
 
     expect(html).not.toContain("<form");
@@ -307,6 +323,12 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
   });
 
   it("reads shared filter state from FeedFilterProvider when props are omitted", () => {
+    mockUseDisplayMode.mockReturnValueOnce({
+      mode: "nerd",
+      isNerdMode: true,
+      setMode: async () => {},
+      toggleMode: async () => {},
+    });
     const filtersHtml = renderToStaticMarkup(
       React.createElement(
         FeedFilterProvider,
@@ -326,9 +348,9 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
 
     expect(filtersHtml).toContain("42 videos");
     expect(filtersHtml).toContain('<option value="top" selected="">Top</option>');
-    expect(filtersHtml).toContain('<option value="week" selected="">Past Week</option>');
+    expect(filtersHtml).toContain('<option value="week" selected="">This Week</option>');
     expect(filtersHtml).toContain("✓ Research Anchored");
-    expect(filtersHtml).toContain("✓ Trained Focus");
+    expect(filtersHtml).toContain('<option value="intermediate" selected="">Intermediate+ (Trained)</option>');
     expect(filtersHtml).toMatch(
       /aria-pressed="true"[^>]*>Program Design &amp; Volume</
     );
@@ -409,10 +431,8 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     );
 
     expect(html).toContain("0 videos");
-    expect(html).toContain("Research Anchored");
-    expect(html).not.toContain("✓ Research Anchored");
-    expect(html).toContain("Trained Focus");
-    expect(html).not.toContain("✓ Trained Focus");
+    expect(html).toContain("Experience Level");
+    expect(html).toContain('<option value="all" selected="">All Levels</option>');
     expect(html).toMatch(/aria-pressed="true"[^>]*>All Hubs</);
   });
 
@@ -435,7 +455,13 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     expect(src).toContain("trainedOnly: activeTrainedOnly");
   });
 
-  it("renders dynamic variable count instead of hardcoded 19", () => {
+  it("renders dynamic variable count instead of hardcoded 19 in Nerd Mode", () => {
+    mockUseDisplayMode.mockReturnValueOnce({
+      mode: "nerd",
+      isNerdMode: true,
+      setMode: async () => {},
+      toggleMode: async () => {},
+    });
     const sampleGuidelines = [
       {
         slug: "weekly-set-volume",

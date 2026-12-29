@@ -7,8 +7,8 @@
 |---|---|---|---|---|
 | Phase 0 | Compatibility Gate (`specs/prelaunch-assessment.md`) | Done | — | Read-only codebase + live Supabase (`mhmurlrxmrtzpctkqzae`) audit complete and approved at Gate 0. |
 | Phase 1 | Constitution Alignment (`v2.2.2` → `v2.3.0`) | Done | `docs(constitution): add pre-launch UX, public-view RLS, and anonymous AI guardrails` | `.specify/memory/constitution.md` amended to v2.3.0; `.agents/workflows/sblnews-prelaunch.md` added to `.gitignore`. |
-| Phase 2 | Bundle 1 (`020-ux-modes-terminology-and-bookmarks`) | In Progress | — | Starting `/speckit-specify` for Bundle 1. |
-| Phase 3 | Bundle 2 (`021-open-ai-search-and-timestamps`) | Pending | — | — |
+| Phase 2 | Bundle 1 (`020-ux-modes-terminology-and-bookmarks`) | Done | `feat(ux): add gym-floor/nerd mode, plain-english copy, bookmarks, and social flag` | Migration 1 applied; 25 Vitest suites (289 tests), tsc, lint, and Next.js build green; ISR preserved on `/` and `/guidelines`. |
+| Phase 3 | Bundle 2 (`021-open-ai-search-and-timestamps`) | In Progress | — | Starting `/speckit-specify` for Bundle 2. |
 | Phase 4 | Bundle 3 (`022-routine-checkup`) | Pending | — | — |
 | Phase 5 | Bundle 4 (`023-consensus-meter-and-public-telemetry`) | Pending | — | — |
 | Phase 6 | Launch QA, Playwright Audit & Yoonet Packaging | Pending | — | — |

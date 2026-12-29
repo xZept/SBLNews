@@ -8,6 +8,7 @@ import {
 } from "@/components/feed/feed-filter-context";
 import { RotateCcw, Search, TerminalCrystal } from "@/components/ui/pixel-icons";
 import { useAccountProfile } from "@/components/layout/account-profile-provider";
+import { useDisplayMode } from "@/components/layout/display-mode-provider";
 import {
   AskAiOAuthPrompt,
   buildAskAiReturnPath,
@@ -15,6 +16,11 @@ import {
 } from "@/components/search/ask-ai-oauth-prompt";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  APP_COPY,
+  EXPERIENCE_LEVEL_OPTIONS,
+  type ExperienceLevelFilter,
+} from "@/lib/copy";
 import type {
   CuratedChannel,
   GuidelineHubType,
@@ -24,7 +30,11 @@ import {
   AI_QUERY_MAX_LENGTH,
   AI_QUERY_MIN_LENGTH,
 } from "@/lib/validations/ai-search";
-import type { FeedSort, FeedTimeRange } from "@/lib/validations/search";
+import {
+  normalizeFeedTimeRange,
+  type FeedSort,
+  type FeedTimeRange,
+} from "@/lib/validations/search";
 
 const FEED_SORT_OPTIONS: { value: FeedSort; label: string }[] = [
   { value: "relevance", label: "Relevance" },
@@ -35,11 +45,9 @@ const FEED_SORT_OPTIONS: { value: FeedSort; label: string }[] = [
 ];
 
 const FEED_TIME_RANGE_OPTIONS: { value: FeedTimeRange; label: string }[] = [
-  { value: "hour", label: "Past Hour" },
-  { value: "day", label: "Past 24 Hours" },
-  { value: "week", label: "Past Week" },
-  { value: "month", label: "Past Month" },
-  { value: "year", label: "Past Year" },
+  { value: "week", label: "This Week" },
+  { value: "month", label: "This Month" },
+  { value: "year", label: "This Year" },
   { value: "all", label: "All Time" },
 ];
 
@@ -128,11 +136,14 @@ export function FilterBar({
 }: FilterBarProps) {
   const router = useRouter();
   const { profile, loading: authLoading } = useAccountProfile();
+  const { isNerdMode } = useDisplayMode();
   const filterCtx = useFeedFilter();
 
   const activeSort = sort ?? filterCtx.sort;
   const handleSortChange = onSortChange ?? filterCtx.setSort;
-  const activeTimeRange = timeRange ?? filterCtx.timeRange;
+  const activeTimeRange = normalizeFeedTimeRange(
+    timeRange ?? filterCtx.timeRange
+  );
   const handleTimeRangeChange = onTimeRangeChange ?? filterCtx.setTimeRange;
   const activeHub = hub ?? filterCtx.hub;
   const handleHubChange = onHubChange ?? filterCtx.setHub;
@@ -171,7 +182,26 @@ export function FilterBar({
     activeTrainedOnly ||
     searchQuery.trim().length > 0;
 
+  const [experienceLevel, setExperienceLevel] =
+    React.useState<ExperienceLevelFilter>(
+      activeTrainedOnly ? "intermediate" : "all"
+    );
+
+  React.useEffect(() => {
+    if (activeTrainedOnly) {
+      setExperienceLevel("intermediate");
+    } else if (experienceLevel === "intermediate") {
+      setExperienceLevel("all");
+    }
+  }, [activeTrainedOnly, experienceLevel]);
+
+  function handleExperienceLevelChange(next: ExperienceLevelFilter) {
+    setExperienceLevel(next);
+    handleTrainedOnlyChange(next === "intermediate");
+  }
+
   function handleClearFilters() {
+    setExperienceLevel("all");
     filterCtx.resetFilters();
     onSortChange?.("new");
     onTimeRangeChange?.("all");
@@ -395,41 +425,59 @@ export function FilterBar({
                 </select>
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  handleResearchAnchoredOnlyChange(!activeResearchAnchoredOnly)
-                }
-                aria-pressed={activeResearchAnchoredOnly}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-sm border-2 border-border px-3 py-1.5 font-mono text-xs font-bold shadow-control transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none cursor-pointer",
-                  activeResearchAnchoredOnly
-                    ? "bg-badge-fulltext text-accent-ink"
-                    : "bg-canvas text-ink hover:bg-surface"
-                )}
-              >
-                <span>
-                  {activeResearchAnchoredOnly
-                    ? "✓ Research Anchored"
-                    : "Research Anchored"}
-                </span>
-              </button>
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="feed-experience-level"
+                  title={isNerdMode ? APP_COPY.experienceLevelTooltip : undefined}
+                  className="shrink-0 font-mono text-[11px] font-bold uppercase text-muted"
+                >
+                  {isNerdMode
+                    ? `${APP_COPY.experienceLevelLabel} (Trained Pop.)`
+                    : APP_COPY.experienceLevelLabel}
+                </label>
+                <select
+                  id="feed-experience-level"
+                  aria-label={APP_COPY.experienceLevelLabel}
+                  title={isNerdMode ? APP_COPY.experienceLevelTooltip : undefined}
+                  value={activeTrainedOnly ? "intermediate" : experienceLevel}
+                  onChange={(e) =>
+                    handleExperienceLevelChange(
+                      e.target.value as ExperienceLevelFilter
+                    )
+                  }
+                  className="min-w-0 rounded-sm border-[1.5px] border-border bg-canvas px-2.5 py-1.5 font-mono text-xs font-semibold text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
+                >
+                  {EXPERIENCE_LEVEL_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {isNerdMode && option.value === "intermediate"
+                        ? "Intermediate+ (Trained)"
+                        : option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => handleTrainedOnlyChange(!activeTrainedOnly)}
-                aria-pressed={activeTrainedOnly}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-sm border-2 border-border px-3 py-1.5 font-mono text-xs font-bold shadow-control transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none cursor-pointer",
-                  activeTrainedOnly
-                    ? "bg-badge-trained text-accent-ink"
-                    : "bg-canvas text-ink hover:bg-surface"
-                )}
-              >
-                <span>
-                  {activeTrainedOnly ? "✓ Trained Focus" : "Trained Focus"}
-                </span>
-              </button>
+              {isNerdMode && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleResearchAnchoredOnlyChange(!activeResearchAnchoredOnly)
+                  }
+                  aria-pressed={activeResearchAnchoredOnly}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-sm border-2 border-border px-3 py-1.5 font-mono text-xs font-bold shadow-control transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none cursor-pointer",
+                    activeResearchAnchoredOnly
+                      ? "bg-badge-fulltext text-accent-ink"
+                      : "bg-canvas text-ink hover:bg-surface"
+                  )}
+                >
+                  <span>
+                    {activeResearchAnchoredOnly
+                      ? "✓ Research Anchored"
+                      : "Research Anchored"}
+                  </span>
+                </button>
+              )}
 
               {hasActiveFilters && (
                 <button
@@ -483,7 +531,7 @@ export function FilterBar({
             })}
           </div>
 
-          {(activeChannels.length > 0 || visibleGuidelines.length > 0) && (
+          {isNerdMode && (activeChannels.length > 0 || visibleGuidelines.length > 0) && (
             <div className="mt-2.5 grid grid-cols-1 gap-2 border-t-2 border-border/15 pt-2.5 sm:grid-cols-2">
               {activeChannels.length > 0 && (
                 <div className="flex items-center gap-2">

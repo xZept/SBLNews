@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono, Silkscreen, Space_Grotesk } from "next/font/google";
 import { AccountProfileProvider } from "@/components/layout/account-profile-provider";
+import { DisplayModeProvider } from "@/components/layout/display-mode-provider";
 import { FriendsChatDrawer } from "@/components/layout/friends-chat-drawer";
 import { SocialDrawerProvider } from "@/components/layout/social-drawer-provider";
 import { TopNav } from "@/components/layout/top-nav";
+import { isSocialFeaturesEnabled } from "@/lib/features";
 import "./globals.css";
 
 const spaceGrotesk = Space_Grotesk({
@@ -91,6 +93,8 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const socialEnabled = isSocialFeaturesEnabled();
+
   return (
     <html
       lang="en"
@@ -101,19 +105,21 @@ export default function RootLayout({
         <meta name="color-scheme" content="dark" />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem("sbl_theme")==="light"?"light":"dark";document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content=t;}catch(e){document.documentElement.dataset.theme="dark";}})();`,
+            __html: `(function(){try{var t=localStorage.getItem("sbl_theme")==="light"?"light":"dark";document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content=t;var d=localStorage.getItem("sbl_display_mode")==="nerd"?"nerd":"gym-floor";document.documentElement.dataset.displayMode=d;}catch(e){document.documentElement.dataset.theme="dark";document.documentElement.dataset.displayMode="gym-floor";}})();`,
           }}
         />
       </head>
       <body className="min-h-screen overflow-x-clip bg-canvas font-sans text-ink antialiased">
         <AccountProfileProvider>
-          <SocialDrawerProvider>
-            <TopNav />
-            <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-              {children}
-            </main>
-            <FriendsChatDrawer />
-          </SocialDrawerProvider>
+          <DisplayModeProvider>
+            <SocialDrawerProvider>
+              <TopNav />
+              <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+                {children}
+              </main>
+              {socialEnabled && <FriendsChatDrawer />}
+            </SocialDrawerProvider>
+          </DisplayModeProvider>
         </AccountProfileProvider>
       </body>
     </html>

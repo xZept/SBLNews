@@ -10,10 +10,12 @@ import {
 import { FilterBar } from "@/components/feed/filter-bar";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { TopUsersRail } from "@/components/social/top-users-rail";
+import { isSocialFeaturesEnabled } from "@/lib/features";
 
 export const revalidate = 3600;
 
 export default async function HomePage() {
+  const socialEnabled = isSocialFeaturesEnabled();
   const [feedPage, channels, guidelines, topUsers] = await Promise.all([
     getFeedStudiesPage({
       sort: "new",
@@ -23,7 +25,7 @@ export default async function HomePage() {
     }),
     fetchCuratedChannels(),
     getLivingGuidelines(),
-    getTopAuraUsers(10),
+    socialEnabled ? getTopAuraUsers(10) : Promise.resolve([]),
   ]);
 
   const guidelineOptions: GuidelineFilterOption[] = guidelines.map((g) => ({
@@ -79,18 +81,32 @@ export default async function HomePage() {
 
         <div className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] w-screen">
           <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-12">
-            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[280px_minmax(0,1fr)]">
-              <TopUsersRail users={topUsers} />
-              <FeedClient
-                initialStudies={feedPage.items}
-                initialTotalCount={feedPage.totalCount}
-                initialCurrentPage={feedPage.currentPage}
-                initialTotalPages={feedPage.totalPages}
-                channels={channels}
-                guidelines={guidelineOptions}
-                guidelineNameBySlug={guidelineNameBySlug}
-              />
-            </div>
+            {socialEnabled ? (
+              <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[280px_minmax(0,1fr)]">
+                <TopUsersRail users={topUsers} />
+                <FeedClient
+                  initialStudies={feedPage.items}
+                  initialTotalCount={feedPage.totalCount}
+                  initialCurrentPage={feedPage.currentPage}
+                  initialTotalPages={feedPage.totalPages}
+                  channels={channels}
+                  guidelines={guidelineOptions}
+                  guidelineNameBySlug={guidelineNameBySlug}
+                />
+              </div>
+            ) : (
+              <div className="mx-auto max-w-4xl">
+                <FeedClient
+                  initialStudies={feedPage.items}
+                  initialTotalCount={feedPage.totalCount}
+                  initialCurrentPage={feedPage.currentPage}
+                  initialTotalPages={feedPage.totalPages}
+                  channels={channels}
+                  guidelines={guidelineOptions}
+                  guidelineNameBySlug={guidelineNameBySlug}
+                />
+              </div>
+            )}
           </div>
         </div>
       </div>

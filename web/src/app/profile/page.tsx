@@ -5,6 +5,7 @@ import { ProfileSettingsForm } from "@/components/profile/profile-settings-form"
 import { ProfileSignInGate } from "@/components/profile/profile-sign-in-gate";
 import { AuraBadge } from "@/components/social/aura-badge";
 import { Card } from "@/components/ui/card";
+import { getMyBookmarkedStudies } from "@/lib/queries/bookmarks";
 import {
   getMyAccountProfile,
   getMyUpvotedStudies,
@@ -27,11 +28,13 @@ export default async function ProfilePage() {
     return <ProfileSignInGate />;
   }
 
-  const [initialUpvotes, initialRecentViews, initialComments] = await Promise.all([
-    getMyUpvotedStudies(account.profile.id),
-    getRecentStudyViews(account.profile.id),
-    getUserCommentHistory(account.profile.id),
-  ]);
+  const [initialBookmarks, initialUpvotes, initialRecentViews, initialComments] =
+    await Promise.all([
+      getMyBookmarkedStudies(account.profile.id),
+      getMyUpvotedStudies(account.profile.id),
+      getRecentStudyViews(account.profile.id),
+      getUserCommentHistory(account.profile.id),
+    ]);
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
@@ -67,6 +70,7 @@ export default async function ProfilePage() {
       <ProfileActivityLists
         userId={account.profile.id}
         mode="private"
+        initialBookmarks={initialBookmarks}
         initialComments={initialComments}
         initialUpvotes={initialUpvotes}
         initialRecentViews={initialRecentViews}
