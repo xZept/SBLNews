@@ -1,3 +1,4 @@
+import type { GuidelineConsensusSummary } from "@/lib/queries/consensus";
 import type {
   AnchorStudyOption,
   GuidelineWithAnchors,
@@ -7,16 +8,19 @@ import { GuidelinesDirectoryClient } from "@/components/guidelines/guidelines-di
 interface VariableDirectoryProps {
   guidelines: GuidelineWithAnchors[];
   anchorStudyOptions?: AnchorStudyOption[];
+  consensusBySlug?: Record<string, GuidelineConsensusSummary>;
 }
 
 export function VariableDirectory({
   guidelines,
   anchorStudyOptions = [],
+  consensusBySlug,
 }: VariableDirectoryProps) {
   return (
     <GuidelinesDirectoryClient
       guidelines={guidelines}
       anchorStudyOptions={anchorStudyOptions}
+      consensusBySlug={consensusBySlug}
     />
   );
 }

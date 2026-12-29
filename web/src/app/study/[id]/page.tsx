@@ -5,18 +5,27 @@ import { ArrowLeft } from "@/components/ui/pixel-icons";
 import { DiscussionThread } from "@/components/study/discussion-thread";
 import { MetadataBreakdown } from "@/components/study/metadata-breakdown";
 import { StudyViewTracker } from "@/components/study/study-view-tracker";
+import { sanitizeTimestampSeconds } from "@/lib/ai-search/timestamps";
+import {
+  getGuidelineConsensusMap,
+  type GuidelineConsensusSummary,
+} from "@/lib/queries/consensus";
 import {
   getPublicStudyDetail,
   getStudyComments,
   getStudyDetail,
 } from "@/lib/queries/studies";
-import { formatGuidelineHub } from "@/lib/queries/study-badges";
+import {
+  formatGuidelineHub,
+  resolveGuidelineLabel,
+} from "@/lib/queries/study-badges";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 interface StudyPageProps {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
 function truncateTakeaway(takeaway: string, maxLength = 180): string {
@@ -71,16 +80,31 @@ export async function generateMetadata({
   };
 }
 
-export default async function StudyDetailPage({ params }: StudyPageProps) {
-  const { id } = await params;
+export default async function StudyDetailPage({
+  params,
+  searchParams,
+}: StudyPageProps) {
+  const [{ id }, resolvedSearchParams] = await Promise.all([
+    params,
+    searchParams ? searchParams : Promise.resolve({} as Record<string, string | string[] | undefined>),
+  ]);
   const study = await getStudyDetail(id);
 
   if (!study) {
     notFound();
   }
 
+  const rawT = Array.isArray(resolvedSearchParams.t)
+    ? resolvedSearchParams.t[0]
+    : resolvedSearchParams.t;
+  const initialStartSeconds = sanitizeTimestampSeconds(
+    rawT?.replace(/s$/i, ""),
+    study.duration_seconds
+  );
+
   let currentUserId: string | null = null;
   let initialVoted = false;
+  let initialBookmarked = false;
 
   if (
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
@@ -93,17 +117,36 @@ export default async function StudyDetailPage({ params }: StudyPageProps) {
 
     if (user) {
       currentUserId = user.id;
-      const { data: voteRow } = await supabase
-        .from("votes")
-        .select("study_id")
-        .eq("study_id", id)
-        .eq("user_id", user.id)
-        .maybeSingle();
+      const [{ data: voteRow }, { data: bookmarkRow }] = await Promise.all([
+        supabase
+          .from("votes")
+          .select("study_id")
+          .eq("study_id", id)
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("user_bookmarks")
+          .select("study_id")
+          .eq("study_id", id)
+          .eq("user_id", user.id)
+          .maybeSingle(),
+      ]);
       initialVoted = Boolean(voteRow);
+      initialBookmarked = Boolean(bookmarkRow);
     }
   }
 
-  const comments = await getStudyComments(id);
+  const primarySlug = study.matched_guideline_slugs[0] ?? null;
+  const [comments, consensusMap] = await Promise.all([
+    getStudyComments(id),
+    primarySlug
+      ? getGuidelineConsensusMap(primarySlug)
+      : Promise.resolve({} as Record<string, GuidelineConsensusSummary>),
+  ]);
+  const primaryConsensus = primarySlug ? (consensusMap[primarySlug] ?? null) : null;
+  const primaryConsensusTopic = primarySlug
+    ? resolveGuidelineLabel(primarySlug)
+    : undefined;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -118,7 +161,14 @@ export default async function StudyDetailPage({ params }: StudyPageProps) {
         </Link>
       </div>
 
-      <MetadataBreakdown study={study} initialVoted={initialVoted} />
+      <MetadataBreakdown
+        study={study}
+        initialVoted={initialVoted}
+        initialBookmarked={initialBookmarked}
+        initialStartSeconds={initialStartSeconds}
+        primaryConsensus={primaryConsensus}
+        primaryConsensusTopic={primaryConsensusTopic}
+      />
 
       <DiscussionThread
         studyId={study.id}

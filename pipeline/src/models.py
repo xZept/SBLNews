@@ -10,6 +10,7 @@ GuidelineHubLiteral = Literal[
 
 EvidenceGradeLiteral = Literal["A", "B", "C", "D"]
 DriftTypeLiteral = Literal["update_proposal", "conflict_detected"]
+ClaimStanceLiteral = Literal["agrees", "dissents", "nuanced"]
 VideoIngestionSourceLiteral = Literal["scheduled_rss", "manual_admin"]
 
 CANONICAL_19_GUIDELINE_SLUGS: tuple[str, ...] = (
@@ -64,6 +65,8 @@ class ExtractedClaim(BaseModel):
     claim: str = Field(min_length=10, max_length=320)
     variable_slug: GuidelineSlugStr
     evidence_context: str = Field(min_length=5, max_length=320)
+    start_seconds: int | None = Field(default=None, ge=0)
+    stance: ClaimStanceLiteral | None = Field(default=None)
 
 
 class ProposedGuidelineDiff(BaseModel):

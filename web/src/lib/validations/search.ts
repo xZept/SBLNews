@@ -17,6 +17,31 @@ export const FeedTimeRangeEnum = z.enum([
   "all",
 ]);
 
+export const DEFAULT_FEED_TIME_RANGE_VALUES = [
+  "week",
+  "month",
+  "year",
+  "all",
+] as const;
+
+export type DefaultFeedTimeRange = (typeof DEFAULT_FEED_TIME_RANGE_VALUES)[number];
+
+/**
+ * Normalizes a feed time range token, mapping deprecated/empty short-window
+ * legacy URLs (`hour`, `day`) cleanly to `"week"` (`This Week`).
+ */
+export function normalizeFeedTimeRange(raw: string | null | undefined): DefaultFeedTimeRange {
+  if (!raw) return "all";
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === "hour" || cleaned === "day" || cleaned === "week") {
+    return "week";
+  }
+  if (cleaned === "month" || cleaned === "year" || cleaned === "all") {
+    return cleaned;
+  }
+  return "all";
+}
+
 export const optionalTrimmedString = (maxLength = 120) =>
   z.preprocess((val) => {
     if (typeof val !== "string") return undefined;
@@ -54,15 +79,14 @@ export type FeedFilterInput = z.infer<typeof FeedFilterSchema>;
 
 export function parseFeedUrlParams(search: string): {
   sort: FeedSort;
-  timeRange: FeedTimeRange;
+  timeRange: DefaultFeedTimeRange;
 } {
   const params = new URLSearchParams(search);
   const sortResult = FeedSortEnum.safeParse(params.get("sort"));
-  const timeRangeResult = FeedTimeRangeEnum.safeParse(params.get("t"));
 
   return {
     sort: sortResult.success ? sortResult.data : "new",
-    timeRange: timeRangeResult.success ? timeRangeResult.data : "all",
+    timeRange: normalizeFeedTimeRange(params.get("t")),
   };
 }
 

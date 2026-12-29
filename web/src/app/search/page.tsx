@@ -101,6 +101,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   };
 
   let votedStudyIds = new Set<string>();
+  let bookmarkedStudyIds = new Set<string>();
   let initialQuota: AiQuotaStatus | null = null;
   if (
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
@@ -121,16 +122,26 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       }
 
       if (results.length > 0) {
-        const { data: votes } = await supabase
-          .from("votes")
-          .select("study_id")
-          .eq("user_id", user.id)
-          .in(
-            "study_id",
-            results.map((r) => r.id)
-          );
+        const resultIds = results.map((r) => r.id);
+        const [{ data: votes }, { data: bookmarks }] = await Promise.all([
+          supabase
+            .from("votes")
+            .select("study_id")
+            .eq("user_id", user.id)
+            .in("study_id", resultIds),
+          supabase
+            .from("user_bookmarks")
+            .select("study_id")
+            .eq("user_id", user.id)
+            .in("study_id", resultIds),
+        ]);
         if (votes) {
           votedStudyIds = new Set(votes.map((v) => v.study_id as string));
+        }
+        if (bookmarks) {
+          bookmarkedStudyIds = new Set(
+            bookmarks.map((b) => b.study_id as string)
+          );
         }
       }
     }
@@ -245,6 +256,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               key={study.id}
               study={study}
               initialVoted={votedStudyIds.has(study.id)}
+              initialBookmarked={bookmarkedStudyIds.has(study.id)}
             />
           ))}
 

@@ -18,6 +18,7 @@ import {
   recordStudyShareAction,
   sendStudyToFriendAction,
 } from "@/lib/actions/social";
+import { isSocialFeaturesEnabled } from "@/lib/features";
 import type { ShareChannelType } from "@/lib/queries/projections";
 import { SendStudyToFriendSchema } from "@/lib/validations/social";
 import {
@@ -36,6 +37,7 @@ export function StudyShareMenu({
   study,
   variant = "card",
 }: StudyShareMenuProps) {
+  const socialEnabled = isSocialFeaturesEnabled();
   const { profile, loading: authLoading } = useAccountProfile();
   const {
     overview,
@@ -103,10 +105,10 @@ export function StudyShareMenu({
   }, [open]);
 
   React.useEffect(() => {
-    if (open && profile && !overview && !overviewLoading) {
+    if (socialEnabled && open && profile && !overview && !overviewLoading) {
       void refreshOverview();
     }
-  }, [open, profile, overview, overviewLoading, refreshOverview]);
+  }, [socialEnabled, open, profile, overview, overviewLoading, refreshOverview]);
 
   const acceptedFriends = React.useMemo(
     () => overview?.accepted ?? [],
@@ -360,6 +362,7 @@ export function StudyShareMenu({
             )}
           </div>
 
+          {socialEnabled && (
           <div className="mt-3 border-t-2 border-border/15 pt-2.5">
             <div className="flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-wide text-muted">
               <Users className="h-3.5 w-3.5" />
@@ -440,6 +443,7 @@ export function StudyShareMenu({
               </form>
             )}
           </div>
+          )}
         </div>
       )}
     </div>

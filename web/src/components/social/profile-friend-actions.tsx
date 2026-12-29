@@ -22,6 +22,7 @@ import {
   unblockUserAction,
   unfriendAction,
 } from "@/lib/actions/social";
+import { isSocialFeaturesEnabled } from "@/lib/features";
 import type {
   ProfileFriendshipState,
   TopAuraUser,
@@ -49,6 +50,10 @@ export function ProfileFriendActions({
   );
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+
+  if (!isSocialFeaturesEnabled()) {
+    return null;
+  }
 
   if (state === "self") {
     return null;

@@ -32,6 +32,8 @@ const GeminiExtractionSchema = z.object({
         claim: z.string().trim().min(10).max(320),
         variable_slug: z.string().trim().min(2).max(64),
         evidence_context: z.string().trim().min(5).max(320),
+        start_seconds: z.number().int().min(0).nullable().optional(),
+        stance: z.enum(["agrees", "dissents", "nuanced"]).nullable().optional(),
       })
     )
     .min(1)

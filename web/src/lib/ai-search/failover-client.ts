@@ -245,9 +245,14 @@ export async function synthesizeWithFailover(params: {
   question: string;
   contextText: string;
   config?: AiSearchConfig;
+  systemPrompt?: string;
+  userPrompt?: string;
 }): Promise<TierStreamResult> {
   const config = params.config ?? getAiSearchConfig();
-  const userPrompt = `<user_question>\n${params.question}\n</user_question>\n\n${params.contextText}`;
+  const systemPrompt = params.systemPrompt ?? AI_SYNTHESIS_SYSTEM_PROMPT;
+  const userPrompt =
+    params.userPrompt ??
+    `<user_question>\n${params.question}\n</user_question>\n\n${params.contextText}`;
   const errors: string[] = [];
 
   if (config.tiers.tier1Groq.apiKey) {
@@ -257,7 +262,7 @@ export async function synthesizeWithFailover(params: {
         apiKey: config.tiers.tier1Groq.apiKey,
         model: config.tiers.tier1Groq.model,
         timeoutMs: config.tiers.tier1Groq.timeoutMs,
-        systemPrompt: AI_SYNTHESIS_SYSTEM_PROMPT,
+        systemPrompt,
         userPrompt,
         tierLabel: "Groq",
       });
@@ -278,11 +283,11 @@ export async function synthesizeWithFailover(params: {
           apiKey: config.tiers.tier2OpenRouter.apiKey,
           model,
           timeoutMs: config.tiers.tier2OpenRouter.timeoutMs,
-          systemPrompt: AI_SYNTHESIS_SYSTEM_PROMPT,
+          systemPrompt,
           userPrompt,
           tierLabel: `OpenRouter(${model})`,
           extraHeaders: {
-            "X-Title": "SBL News AI Creator-Video Search",
+            "X-Title": "SBL News AI Synthesis",
           },
         });
         return { tierUsed: "openrouter", stream };
@@ -298,7 +303,7 @@ export async function synthesizeWithFailover(params: {
         apiKey: config.tiers.tier3Gemini.apiKey,
         model: config.tiers.tier3Gemini.model,
         timeoutMs: config.tiers.tier3Gemini.timeoutMs,
-        systemPrompt: AI_SYNTHESIS_SYSTEM_PROMPT,
+        systemPrompt,
         userPrompt,
       });
       return { tierUsed: "gemini", stream };

@@ -1,240 +1,124 @@
-# SBLNews
+# SBL News — Plain-English Science-Based Lifting Intelligence
 
-**An AI-powered research platform for evidence-based resistance training.**
+> **Evidence-based resistance training without the jargon, conflicting TikTok takes, or 40-minute video scrubs.**
 
-SBLNews is a research aggregation and literature analysis platform designed to make resistance-training science more accessible. It automatically collects scientific studies, processes research using Google's Gemini AI, generates vector embeddings, and evaluates research through a deterministic evidence-scoring system.
+Lifters trying to follow exercise science face two daily problems: hours of nuanced YouTube breakdowns are hard to turn into sets and reps on the gym floor, and conflicting creator takes make it difficult to know where real consensus exists. **SBL News** indexes **570+ long-form videos (400+ hours)** from curated science-based lifting creators, distills every video into scannable **Gym-Floor takeaways** backed by **timestamped video jumps**, maps creator agreement across a **25-variable Training Playbook**, and lets any lifter run an instant, evidence-backed **Routine Checkup**—all running on a **$0/month free-tier architecture**.
 
-The platform combines AI-powered literature discovery, semantic search, and structured research analysis into a centralized experience for exploring evidence-based resistance-training knowledge.
+---
 
-## Features
+## Key User-Facing Capabilities
 
-- **Automated Research Ingestion** – Fetches resistance-training studies from academic feeds through a scheduled Python pipeline.
-- **AI-Powered Research Processing** – Uses Google Gemini to process scientific literature and extract structured research information.
-- **Deterministic Evidence Scoring** – Evaluates studies using a rule-based scoring system rather than relying solely on AI-generated assessments.
-- **Hybrid Literature Search** – Combines PostgreSQL keyword search and pgvector semantic similarity to retrieve relevant research.
-- **AI Literature Search & Q&A** – Provides an AI-assisted research experience with query caching and per-user usage quotas.
-- **Research Feed & Study Details** – Browse indexed studies, evidence scores, and structured research information.
-- **Training Guidelines & Methodology** – Provides evidence-based resistance-training guidelines and documentation of the scoring methodology.
-- **User Authentication & Profiles** – Supports account management, customizable profiles, and file storage.
-- **Social Features** – Includes friends, private messaging, and an aura-based social interaction system.
-- **Administrative Dashboard** – Provides tools for managing indexed variables and training guidelines.
-- **Retro RPG-Inspired Interface** – Features a custom gallery-style interface and distinctive retro gaming-inspired branding.
+- **Gym-Floor Mode vs. Nerd Mode** – Defaults to fast, scannable plain-English takeaways, 3-bullet action lists, and readable confidence labels (`Strong Evidence`, `Moderate Evidence`, `Early Evidence`, `Emerging`). Flip to **Nerd Mode** in the top nav to expose GRADE A–D ratings, detailed claims, peer-reviewed DOI/PubMed anchors, and methodological limitations.
+- **Routine Checkup (`/routine-checkup`)** – Paste any weekly workout split or load a sample routine to receive a structured audit (**Strengths**, **Gaps & Risks**, **Evidence-Backed Tweaks**, and **Cited Creator Videos & Playbook Anchors**). Non-workout text and prompt injections are deterministically refused before hitting any LLM quota.
+- **Zero-Friction Ask AI & Starter Chips (`/`, `/search`)** – Signed-out visitors can immediately click 4 curated **"Try Ask AI"** starter chips (served instantaneously from shared PostgreSQL cache) or ask up to **3 free live AI questions per 24 hours** before an optional Google sign-in prompt—no empty-room sign-in walls.
+- **Timestamped Proof & Inline Jump Links (`/study/[id]?t=`)** – AI synthesis citations and video breakdown claims link directly to the relevant moment in the embedded YouTube player.
+- **Creator Consensus Meter (`/guidelines`, `/study/[id]`)** – Every Training Playbook variable shows a segmented agreement bar across distinct curated creators (`X of Y creators agree`) with linked breakdown quotes, falling back honestly to *"Limited consensus data yet"* when fewer than 2 creators cover a topic.
+- **Bookmark / Save-for-Later Library (`/profile`)** – Works immediately for guests via `localStorage` and auto-merges into Supabase (`public.user_bookmarks`, RLS-scoped to `auth.uid()`) upon sign-in.
+- **Feature-Flagged Social Layer** – Friends, DMs, Leaderboard, and Aura badges default to **off** (`NEXT_PUBLIC_ENABLE_SOCIAL_FEATURES=false`) at pre-launch to eliminate empty-room friction, with full schema and code preserved behind a single env flag.
+- **Public System Status (`/status`) & Read-Only Architecture Tour (`/architecture`)** – Live 5-minute ISR pipeline telemetry and a read-only interactive walkthrough of the human-in-the-loop (HITL) Consensus Drift governance workflow for reviewers and recruiters.
+
+---
+
+## AI-Assisted Engineering & Guardrails
+
+SBL News was engineered using **Spec-Driven Development (Spec Kit + Antigravity)** with deterministic safety rails around every AI and database boundary:
+
+| Layer | Engineering Guardrail |
+|---|---|
+| **Schema Validation** | Strict **Zod** schemas on all Next.js Route Handlers and Server Actions; strict **Pydantic v2** models on all Python Gemini extractions and ingestion transforms. |
+| **Defense-in-Depth RLS** | Every PostgreSQL table enforces Row-Level Security with explicit column projections (zero `SELECT *`). Raw transcripts (`video_transcripts`), hashed-IP rate limits (`anon_ai_rate_limits`), and AI telemetry (`ai_request_telemetry`) are locked strictly to `service_role`. Public `/status` and Creator Consensus use audited, field-allowlisted `SECURITY DEFINER` aggregate RPCs. |
+| **3-Tier AI Failover** | `/api/ai-search` and `/api/routine-checkup` check normalized SHA-256 cache keys first, then fail over automatically across **Groq → OpenRouter `:free` → Gemini**, with atomic quota refunds on upstream failure or malformed output. |
+| **Privacy-First Anon Quotas** | Anonymous burst (`2/min`) and rolling daily (`3/24h`) limits use **salted SHA-256 IP hashes** inside PostgreSQL—zero raw IP addresses stored, zero Redis infrastructure required. |
+| **HITL Editorial Governance** | Automated ingestion pipelines can propose **Consensus Drift Alerts** and Playbook diffs, but can never directly mutate `/guidelines` without human admin approval in `/admin/review`. |
+| **Design-System Contract** | Automated Vitest static checks enforce Neo-Brutalist Sky Blue tokens, `< 2 KB` inline `crispEdges` pixel SVGs (zero `lucide-react` runtime overhead), ISR preservation on `/`, `/guidelines`, and `/status`, and exact approved route boundaries. |
+
+---
+
+## Live Architecture & Routes
+
+SBL News runs on a three-tier serverless stack (`Next.js 15` on Vercel + `Supabase PostgreSQL 17 / pgvector` + daily `Python 3.12` GitHub Actions ingestion):
+
+| Route | Caching / Mode | Purpose |
+|---|---|---|
+| `/` | ISR (`1h`) | Main creator-video feed, Gym-Floor takeaways, 4 starter AI chips, Routine Checkup CTA |
+| `/search` | Dynamic | Hybrid PostgreSQL FTS + `pgvector` HNSW search + cached/live Ask AI synthesis |
+| `/guidelines` | ISR (`1h`) | 25-variable Training Playbook across 3 hubs + live Creator Consensus meters |
+| `/routine-checkup` | Dynamic | Evidence-backed workout split audit powered by shared AI failover & cache |
+| `/study/[id]` | Dynamic | Video breakdown, privacy-enhanced YouTube embed with `?t=` jump, consensus widget, bookmarks |
+| `/methodology` | Static | Evidence grading standards (GRADE A–D) and ingestion criteria |
+| `/status` | ISR (`5m`) | Public operational telemetry (indexed videos/hours, embeddings, sync health, 7d AI cache metrics) |
+| `/architecture` | Static (`force-static`) | Read-only engineering tour & interactive HITL Consensus Drift preview |
+| `/profile` & `/profile/[id]` | Dynamic | Guest & authenticated Saved Library, Gym-Floor/Nerd preference, optional social controls |
+| `/admin/review` | Dynamic (Admin RBAC) | Human-in-the-loop review queue for videos, Playbook variables, and drift alerts |
+| `/api/ai-search` | Route Handler | Hybrid search + 3-tier AI synthesis + hashed-IP/user quota + cache |
+| `/api/routine-checkup` | Route Handler | Structured workout audit + non-workout/injection refusal + shared quota + cache |
+| `/auth/callback` | Route Handler | Supabase Google OAuth PKCE callback |
+
+---
 
 ## Tech Stack
 
-### Frontend
-| Technology | Purpose |
-|---|---|
-| Next.js 15 | React framework |
-| React 19 | UI development |
-| TypeScript | Type-safe development |
-| Tailwind CSS v4 | Styling |
-| Radix UI | Accessible UI primitives |
-| Lucide React | Icon library |
-| Zod | Schema validation |
-| Vitest | Testing |
+- **Web (`web/`)**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Zod, custom inline pixel SVGs (`crispEdges`), Vitest
+- **Database (`supabase/`)**: Supabase PostgreSQL 17, Row-Level Security, `pgvector` (768-dim HNSW), atomic PL/pgSQL RPCs, Supabase Auth (Google OAuth)
+- **Ingestion Pipeline (`pipeline/`)**: Python 3.12+, Pydantic v2, Requests, YouTube Data API v3, two-tier transcript waterfall, Google Gemini API (`gemini-3.5-flash-lite` + `gemini-embedding-001`), Pytest
 
-### Backend & Database
-| Technology | Purpose |
-|---|---|
-| Supabase | Backend platform |
-| PostgreSQL | Relational database |
-| Supabase Auth | Authentication |
-| Supabase Storage | File storage |
-| Row-Level Security | Database access control |
-| pgvector | Vector storage and similarity search |
-| Supabase RPCs | Database functions and search operations |
+---
 
-### AI & Data Pipeline
-| Technology | Purpose |
-|---|---|
-| Python 3.12+ | Pipeline runtime |
-| Requests | HTTP client for YouTube, Apify, Gemini, Supabase REST, and Discord |
-| Pydantic | Schema validation and structured extraction models |
-| YouTube Data API v3 | Creator metadata resolution and video discovery |
-| Apify Transcript Actors | Two-tier YouTube transcript extraction waterfall |
-| Google Gemini API | Structured training advice extraction (`gemini-3.5-flash-lite`) |
-| Pytest | Pipeline unit testing |
+## Setup, Environment Variables & Cache Warming
 
-## Project Structure
-
-```text
-SBLNews/
-├── web/                    # Next.js frontend application
-│   ├── app/                # Application routes and pages
-│   ├── components/         # Reusable UI components
-│   ├── lib/                # Shared utilities and integrations
-│   └── package.json        # Frontend dependencies
-│
-├── pipeline/               # Python research ingestion pipeline
-│   ├── pyproject.toml      # Python dependencies and configuration
-│   └── ...                 # Ingestion, processing, and scoring modules
-│
-├── supabase/
-│   └── migrations/         # Database schema and migrations
-│
-├── specs/                  # Project specifications and documentation
-│
-└── README.md
-```
-
-## Application Pages
-
-| Route | Description |
-|---|---|
-| `/` | Main research feed |
-| `/study` | Individual research study details |
-| `/search` | Hybrid literature search and AI-powered research Q&A |
-| `/guidelines` | Evidence-based resistance-training guidelines |
-| `/methodology` | Documentation of the evidence-scoring methodology |
-| `/auth` | User authentication |
-| `/profile` | User profiles and account information |
-| `/admin` | Administrative tools and indexed variable management |
-
-## Architecture Overview
-
-SBLNews uses a three-part architecture:
-
-**1. Data Ingestion & Processing**
-
-The Python pipeline retrieves scientific literature from academic feeds, processes studies using Gemini, generates vector embeddings, and applies deterministic evidence scoring.
-
-**2. Database & Search**
-
-Supabase provides the PostgreSQL database, authentication, storage, and access control. The pgvector extension enables semantic similarity search, while database RPCs support hybrid retrieval and AI-assisted literature queries.
-
-**3. Web Application**
-
-The Next.js frontend provides the research feed, study details, search interface, guidelines, user profiles, and administrative tools.
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js and npm
-- Python 3.12+
-- Supabase project
-- Google Gemini API key
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/xZept/SBLNews.git
-cd SBLNews
-```
-
-### 2. Set Up the Frontend
+### 1. Frontend Setup (`web/`)
 
 ```bash
 cd web
 npm install
-```
-
-Configure the required Supabase environment variables in your frontend environment file according to the application's configuration.
-
-Start the development server:
-
-```bash
 npm run dev
 ```
 
-### 3. Set Up the Python Pipeline
+#### Required & Pre-Launch Environment Variables (Vercel / `web/.env.local`)
 
-From the project root:
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Yes | — | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | — | Supabase public anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes (server-only) | — | Used strictly inside server Route Handlers for shared AI cache, anon hashed-IP quota RPCs, and telemetry |
+| `GROQ_API_KEY` | Recommended | — | Tier 1 fast inference provider for Ask AI & Routine Checkup |
+| `OPENROUTER_API_KEY` | Recommended | — | Tier 2 `:free` failover provider |
+| `GEMINI_API_KEY` | Yes | — | Tier 3 failover + `gemini-embedding-001` query embeddings |
+| `AI_RATE_LIMIT_SALT` | Yes (prod) | Dev fallback | Secret salt for SHA-256 hashing of anonymous client IPs (never store raw IPs) |
+| `AI_ANON_DAILY_LIMIT` | Optional | `3` | Rolling 24-hour live AI call limit per hashed IP |
+| `AI_ANON_BURST_PER_MIN` | Optional | `2` | Per-minute burst cap per hashed IP (checked before cache lookup) |
+| `NEXT_PUBLIC_ENABLE_SOCIAL_FEATURES` | Optional | `false` | Set `"true"` only when ready to unhide Friends, DMs, Leaderboard, and Aura UI |
+
+### 2. Warm the Starter AI Cache (Post-Deploy Step)
+
+Run once after deploying migrations so all 4 homepage **"Try Ask AI"** starter chips return instantaneous cache hits for visitors:
+
+```bash
+cd web
+npx tsx scripts/warm_ai_cache.ts
+```
+
+### 3. Python Pipeline Setup (`pipeline/`)
 
 ```bash
 cd pipeline
 python -m venv .venv
-```
-
-Activate the virtual environment:
-
-**Windows:**
-```bash
-.venv\Scripts\activate
-```
-
-**Linux/macOS:**
-```bash
-source .venv/bin/activate
-```
-
-Install the pipeline and its dependencies (`requests` and `pydantic` only at runtime, plus `pytest` via `[dev]` for unit tests):
-
-```bash
+# Windows: .venv\Scripts\activate | macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-Configure the required API credentials and Supabase connection variables in `pipeline/.env` (or GitHub Actions Secrets for cloud runs).
+Daily scheduled ingestion runs via `.github/workflows/ingest-youtube.yml` (`10:00 UTC`) using GitHub Actions Secrets (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `YOUTUBE_API_KEY`, `APIFY_TOKEN`, `GEMINI_API_KEY`, `DISCORD_WEBHOOK_URL`).
 
-### 4. Configure Supabase
+---
 
-- Create a Supabase project.
-- Configure the required environment variables.
-- Apply the database migrations located in `supabase/migrations/`.
-- Ensure the required PostgreSQL extensions, including pgvector, are enabled.
+## Testing & Verification Matrix
 
-### 5. Cloud Ingestion, Smoke Test & Multi-Creator Rollout
-
-The daily YouTube creator ingestion workflow runs via `.github/workflows/ingest-youtube.yml` at `10:00 UTC` (`0 10 * * *`).
-
-#### GitHub Actions Secrets
-
-Configure the following secrets under **Settings → Secrets and variables → Actions**:
-
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_ROLE_KEY`
-- `YOUTUBE_API_KEY`
-- `APIFY_TOKEN` (or `APIFY_API_TOKEN`)
-- `GEMINI_API_KEY`
-- `DISCORD_WEBHOOK_URL`
-
-#### 10-Video Smoke Test (`workflow_dispatch`)
-
-Before activating all creators, run a controlled 10-video smoke test on the initial active creator (`hypertrophy-academy`):
-
-1. Open **Actions → YouTube Creator Ingestion** (`ingest-youtube.yml`).
-2. Click **Run workflow** with:
-   - `mode`: `backfill`
-   - `max_videos`: `10`
-3. Verify that `discover_youtube.py` queues eligible long-form videos, `ingest_apify.py` extracts transcripts/guidelines, and a summary row is recorded in `public.pipeline_runs` (with Discord telemetry if configured).
-
-#### Step 7 Multi-Creator Rollout
-
-Once the 10-video smoke test succeeds, activate all remaining seeded creators using **either** the CLI flag or the Supabase SQL Editor snippet:
-
-```bash
-python pipeline/discover_youtube.py --activate-all --mode backfill
-```
-
-Or via SQL in Supabase:
-
-```sql
-UPDATE public.creators SET is_active = true, updated_at = now() WHERE is_active = false;
-```
-
-## Testing
-
-Frontend tests:
-
-```bash
-cd web
-npm run test
-```
-
-Python pipeline tests:
-
-```bash
-cd pipeline
-pytest
-```
-
-*Note: Available commands depend on the scripts and configuration defined in the respective project files.*
-
-## Design Philosophy
-
-SBLNews is built around three principles:
-
-- **Evidence over assumptions** – Prioritize scientific literature and transparent evaluation criteria.
-- **AI-assisted, not AI-dependent** – Use AI to accelerate research processing while retaining deterministic evaluation where consistency matters.
-- **Accessible research** – Make resistance-training literature easier to discover, understand, and apply.
+| Suite | Command | Verified Result |
+|---|---|---|
+| TypeScript Strict Check | `cd web && npx tsc --noEmit` | 0 errors |
+| ESLint | `cd web && npm run lint` | 0 errors |
+| Frontend Unit & Contract Tests | `cd web && npm test` | **30 files / 315 tests passed** |
+| Production Next.js Build | `cd web && npm run build` | Compiled cleanly; ISR preserved on `/` (`1h`), `/guidelines` (`1h`), `/status` (`5m`); static `/architecture` |
+| Python Pipeline Tests | `cd pipeline && pytest` | **125 tests passed** |
+| Live Supabase `anon` RLS Audit | SQL privilege & RPC exposure verification | 0 leaks on restricted tables (`video_transcripts`, `anon_ai_rate_limits`, `ai_request_telemetry`, `user_bookmarks`, `pipeline_runs`, private profile columns) |
+| Playwright Multi-Viewport Audit | `390×844`, `768×1024`, `1440×900` across 8 public routes | 0 console errors, 0 horizontal overflow, Gym-Floor/Nerd & Dark/Light verified |

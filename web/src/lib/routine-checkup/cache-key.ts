@@ -1,0 +1,48 @@
+import type { RoutineCheckupRequestInput } from "@/lib/routine-checkup/schema";
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export async function normalizeRoutineCheckupCacheKey(
+  input: RoutineCheckupRequestInput
+): Promise<{
+  cacheKey: string;
+  normalizedQuery: string;
+  filterSignature: string;
+}> {
+  if (input.mode === "quick-form") {
+    const notesNorm = (input.notes ?? "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase();
+    const canonical = `quick-form|goal=${input.goal}|days=${input.daysPerWeek}|muscle=${input.priorityMuscle}|exp=${input.experienceLevel}|notes=${notesNorm}`;
+    const cacheKey = await sha256Hex(`routine-checkup::${canonical}`);
+    return {
+      cacheKey,
+      normalizedQuery: `routine checkup ${input.goal} ${input.daysPerWeek}d ${input.priorityMuscle}`.slice(
+        0,
+        280
+      ),
+      filterSignature: "scope=routine_checkup|mode=quick-form",
+    };
+  }
+
+  const normalizedText = input.routineText
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+  const cacheKey = await sha256Hex(`routine-checkup::paste::${normalizedText}`);
+  return {
+    cacheKey,
+    normalizedQuery: `routine checkup ${normalizedText.slice(0, 240)}`.slice(
+      0,
+      280
+    ),
+    filterSignature: "scope=routine_checkup|mode=paste",
+  };
+}

@@ -9,17 +9,17 @@ import {
   RotateCcw,
   Search,
 } from "@/components/ui/pixel-icons";
-import { Badge } from "@/components/ui/badge";
+import { ConfidenceBadge } from "@/components/guidelines/confidence-badge";
+import { ConsensusMeter } from "@/components/guidelines/consensus-meter";
+import { useDisplayMode } from "@/components/layout/display-mode-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   PixelEmblemTile,
   type PixelEmblemIcon,
 } from "@/components/ui/pixel-emblem-tile";
-import type {
-  EvidenceGradeType,
-  GuidelineHubType,
-} from "@/lib/queries/projections";
+import type { GuidelineConsensusSummary } from "@/lib/queries/consensus";
+import type { GuidelineHubType } from "@/lib/queries/projections";
 import type {
   AnchorStudyOption,
   GuidelineWithAnchors,
@@ -79,19 +79,6 @@ export function filterGuidelines(
   });
 }
 
-function gradeBadgeVariant(grade: EvidenceGradeType) {
-  switch (grade) {
-    case "A":
-      return "meta" as const;
-    case "B":
-      return "rct" as const;
-    case "C":
-      return "trained" as const;
-    case "D":
-      return "abstract" as const;
-  }
-}
-
 function getVariableTileStyle(hub: GuidelineHubType): {
   bgClassName: string;
   icon: PixelEmblemIcon;
@@ -129,6 +116,7 @@ function formatIsoDate(isoString: string): string {
 export interface GuidelinesDirectoryClientProps {
   guidelines: GuidelineWithAnchors[];
   anchorStudyOptions?: AnchorStudyOption[];
+  consensusBySlug?: Record<string, GuidelineConsensusSummary>;
   initialQuery?: string;
   initialHub?: GuidelineHubType | "all";
 }
@@ -136,9 +124,11 @@ export interface GuidelinesDirectoryClientProps {
 export function GuidelinesDirectoryClient({
   guidelines,
   anchorStudyOptions = [],
+  consensusBySlug,
   initialQuery = "",
   initialHub = "all",
 }: GuidelinesDirectoryClientProps) {
+  const { isNerdMode } = useDisplayMode();
   const [searchQuery, setSearchQuery] = React.useState(initialQuery);
   const [activeHub, setActiveHub] = React.useState<GuidelineHubType | "all">(
     initialHub
@@ -248,7 +238,7 @@ export function GuidelinesDirectoryClient({
           </p>
           <p className="mx-auto mt-1 max-w-[65ch] text-sm text-body">
             Run the initial Supabase guideline seed migration to populate the
-            Living Evidence Matrix.
+            Training Playbook.
           </p>
         </div>
       ) : filteredGuidelines.length === 0 ? (
@@ -295,9 +285,7 @@ export function GuidelinesDirectoryClient({
                       <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-muted">
                         {guideline.hub}
                       </span>
-                      <Badge variant={gradeBadgeVariant(guideline.evidence_grade)}>
-                        GRADE {guideline.evidence_grade}
-                      </Badge>
+                      <ConfidenceBadge grade={guideline.evidence_grade} />
                     </div>
 
                     <h3 className="font-pixel text-sm font-bold uppercase leading-snug tracking-wide text-ink">
@@ -311,6 +299,12 @@ export function GuidelinesDirectoryClient({
                     <p className="max-w-[65ch] text-sm leading-relaxed text-body">
                       {guideline.consensus_summary}
                     </p>
+
+                    <ConsensusMeter
+                      consensus={consensusBySlug?.[guideline.slug]}
+                      compact
+                      maxQuotes={2}
+                    />
 
                     <div className="space-y-2 pt-1">
                       <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-muted">
@@ -353,7 +347,7 @@ export function GuidelinesDirectoryClient({
                       )}
                     </div>
 
-                    {guideline.research_anchors.length > 0 && (
+                    {isNerdMode && guideline.research_anchors.length > 0 && (
                       <div className="space-y-2 pt-1">
                         <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-muted">
                           <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />

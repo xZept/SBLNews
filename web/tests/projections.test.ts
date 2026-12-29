@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AI_CITATION_STUDY_COLUMNS,
   DIRECT_MESSAGE_COLUMNS,
+  PROFILE_BOOKMARK_STUDY_COLUMNS,
   PROFILE_COMMENT_HISTORY_COLUMNS,
   PROFILE_RECENT_VIEW_COLUMNS,
   PROFILE_UPVOTED_STUDY_COLUMNS,
@@ -51,6 +52,7 @@ describe("Profile & activity projection privacy and egress guards", () => {
     expect(PUBLIC_PROFILE_COLUMNS).not.toContain("*");
     expect(columns).not.toContain("email");
     expect(columns).not.toContain("theme_preference");
+    expect(columns).not.toContain("display_mode");
     expect(columns).not.toContain("role");
     expect(columns).toContain("id");
     expect(columns).toContain("display_name");
@@ -93,6 +95,7 @@ describe("Profile & activity projection privacy and egress guards", () => {
     expect(TOP_AURA_USER_COLUMNS).not.toContain("*");
     expect(columns).not.toContain("email");
     expect(columns).not.toContain("theme_preference");
+    expect(columns).not.toContain("display_mode");
     expect(columns).not.toContain("role");
     expect(columns).not.toContain("abstract_text");
     expect(columns).not.toContain("embedding");
@@ -109,6 +112,7 @@ describe("Profile & activity projection privacy and egress guards", () => {
     expect(columns).not.toContain("embedding");
     expect(columns).not.toContain("email");
     expect(columns).not.toContain("theme_preference");
+    expect(columns).not.toContain("display_mode");
     expect(columns).not.toContain("role");
     expect(columns).toContain("id");
     expect(columns).toContain("youtube_video_id");
@@ -141,6 +145,15 @@ describe("Profile & activity projection privacy and egress guards", () => {
     expect(DIRECT_MESSAGE_COLUMNS).toContain("recipient_id");
     expect(DIRECT_MESSAGE_COLUMNS).toContain("has_study_attachment");
     expect(DIRECT_MESSAGE_COLUMNS).toContain("read_at");
+  });
+  it("PROFILE_BOOKMARK_STUDY_COLUMNS excludes private and heavy study fields", () => {
+    expect(PROFILE_BOOKMARK_STUDY_COLUMNS).not.toContain("*");
+    expect(PROFILE_BOOKMARK_STUDY_COLUMNS).not.toContain("email");
+    expect(PROFILE_BOOKMARK_STUDY_COLUMNS).not.toContain("display_mode");
+    expect(PROFILE_BOOKMARK_STUDY_COLUMNS).not.toContain("embedding");
+    expect(PROFILE_BOOKMARK_STUDY_COLUMNS).not.toContain("claims_search_text");
+    expect(PROFILE_BOOKMARK_STUDY_COLUMNS).toContain("study_id");
+    expect(PROFILE_BOOKMARK_STUDY_COLUMNS).toContain("created_at");
   });
 });
 

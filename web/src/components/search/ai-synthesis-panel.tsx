@@ -18,6 +18,11 @@ import {
   type SynthesisBlock,
   parseStructuredAiSynthesis,
 } from "@/lib/ai-search/markdown-parser";
+import {
+  buildYouTubeTimestampUrl,
+  formatTimestampLabel,
+  sanitizeTimestampSeconds,
+} from "@/lib/ai-search/timestamps";
 import type {
   AiCitationStudy,
   AiTierName,
@@ -300,7 +305,7 @@ export function AiSynthesisPanel({
                         <Badge variant="fulltext">Research Anchored</Badge>
                       )}
                       {study.is_trained_population && (
-                        <Badge variant="trained">Trained Focus</Badge>
+                        <Badge variant="trained">Intermediate+</Badge>
                       )}
                       {study.matched_guideline_slugs.slice(0, 3).map((slug) => (
                         <Badge key={slug} variant="default">
@@ -321,10 +326,55 @@ export function AiSynthesisPanel({
                     <p className="font-mono text-xs text-muted">
                       {study.creator_name} ({study.publication_year})
                     </p>
+
+                    {study.extracted_claims.some(
+                      (c) =>
+                        sanitizeTimestampSeconds(
+                          c.start_seconds,
+                          study.duration_seconds
+                        ) !== null
+                    ) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {study.extracted_claims
+                          .map((claim, idx) => ({
+                            idx,
+                            claim: claim.claim,
+                            sec: sanitizeTimestampSeconds(
+                              claim.start_seconds,
+                              study.duration_seconds
+                            ),
+                          }))
+                          .filter(
+                            (entry): entry is { idx: number; claim: string; sec: number } =>
+                              entry.sec !== null
+                          )
+                          .slice(0, 3)
+                          .map((entry) => (
+                            <Link
+                              key={`${study.id}-ts-${entry.idx}`}
+                              href={`/study/${study.id}?t=${entry.sec}`}
+                              title={entry.claim}
+                              className="inline-flex items-center gap-1 rounded-sm border-[1.5px] border-border bg-surface px-2 py-0.5 font-mono text-[11px] font-bold text-ink hover:bg-accent hover:text-accent-ink"
+                            >
+                              <span>&#9654; {formatTimestampLabel(entry.sec)}</span>
+                            </Link>
+                          ))}
+                      </div>
+                    )}
                   </div>
 
                   <a
-                    href={study.primary_url}
+                    href={buildYouTubeTimestampUrl(
+                      study.primary_url,
+                      study.extracted_claims.find(
+                        (c) =>
+                          sanitizeTimestampSeconds(
+                            c.start_seconds,
+                            study.duration_seconds
+                          ) !== null
+                      )?.start_seconds,
+                      study.duration_seconds
+                    )}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex shrink-0 items-center gap-1 rounded-sm border-[1.5px] border-border bg-surface px-2 py-1 font-mono text-xs font-semibold text-ink hover:bg-accent hover:text-accent-ink"

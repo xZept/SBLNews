@@ -6,6 +6,7 @@ import type {
   AccountProfile,
   ActivityVisibilityType,
   CursorPage,
+  DisplayModeType,
   ProfileCommentHistoryItem,
   ProfileUpvotedStudyItem,
   ThemePreferenceType,
@@ -21,6 +22,7 @@ import {
   RecordStudyViewSchema,
   UpdateActivityVisibilitySchema,
   UpdateAvatarUrlSchema,
+  UpdateDisplayModeSchema,
   UpdateProfileSchema,
   UpdateThemePreferenceSchema,
   UpvotedStudiesCursorSchema,
@@ -28,6 +30,7 @@ import {
   type RecordStudyViewInput,
   type UpdateActivityVisibilityInput,
   type UpdateAvatarUrlInput,
+  type UpdateDisplayModeInput,
   type UpdateProfileInput,
   type UpdateThemePreferenceInput,
   type UpvotedStudiesCursor,
@@ -44,6 +47,10 @@ export type ProfileActionErrorCode =
 
 export type UpdateThemePreferenceResult =
   | { ok: true; themePreference: ThemePreferenceType }
+  | { ok: false; error: ProfileActionErrorCode; message: string };
+
+export type UpdateDisplayModeResult =
+  | { ok: true; displayMode: DisplayModeType }
   | { ok: false; error: ProfileActionErrorCode; message: string };
 
 export type UpdateProfileResult =
@@ -137,6 +144,48 @@ export async function updateThemePreferenceAction(
 
   revalidatePath("/profile");
   return { ok: true, themePreference: parsed.data.themePreference };
+}
+
+export async function updateDisplayModeAction(
+  input: UpdateDisplayModeInput
+): Promise<UpdateDisplayModeResult> {
+  const parsed = UpdateDisplayModeSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "VALIDATION_ERROR",
+      message: parsed.error.issues[0]?.message ?? "Invalid display mode.",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      ok: false,
+      error: "AUTH_REQUIRED",
+      message: "Sign in to sync your display mode preference.",
+    };
+  }
+
+  const { error } = await supabase
+    .from("profiles")
+    .update({ display_mode: parsed.data.displayMode })
+    .eq("id", user.id);
+
+  if (error) {
+    return {
+      ok: false,
+      error: "DB_ERROR",
+      message: "Failed to save display mode preference.",
+    };
+  }
+
+  revalidatePath("/profile");
+  return { ok: true, displayMode: parsed.data.displayMode };
 }
 
 export async function updateProfileAction(

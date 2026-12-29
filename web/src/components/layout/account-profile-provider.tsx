@@ -2,7 +2,12 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { syncGuestBookmarksAction } from "@/lib/actions/bookmarks";
 import { updateThemePreferenceAction } from "@/lib/actions/profile";
+import {
+  clearGuestBookmarks,
+  readGuestBookmarks,
+} from "@/lib/guest-bookmarks";
 import { createClient } from "@/lib/supabase/client";
 import type {
   AccountProfile,
@@ -36,6 +41,7 @@ function unwrapProfile(
   return {
     ...raw,
     aura_score: typeof raw.aura_score === "number" ? raw.aura_score : 0,
+    display_mode: raw.display_mode === "nerd" ? "nerd" : "gym-floor",
     upvoted_studies_visibility: raw.upvoted_studies_visibility ?? "private",
     viewed_studies_visibility: raw.viewed_studies_visibility ?? "private",
   };
@@ -86,6 +92,18 @@ export function AccountProfileProvider({
     if (nextProfile) {
       setTheme(nextProfile.theme_preference);
       applyThemeToDocument(nextProfile.theme_preference, true);
+
+      // Best-effort sync of any browser-saved guest bookmarks on sign-in.
+      const guestBookmarks = readGuestBookmarks();
+      if (guestBookmarks.length > 0) {
+        void syncGuestBookmarksAction({
+          studyIds: guestBookmarks.map((b) => b.study_id),
+        }).then((syncRes) => {
+          if (syncRes.ok) {
+            clearGuestBookmarks();
+          }
+        });
+      }
     }
 
     setLoading(false);
