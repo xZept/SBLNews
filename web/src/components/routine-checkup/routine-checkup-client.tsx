@@ -28,6 +28,17 @@ import type {
 } from "@/lib/queries/projections";
 import { normalizePastedRoutine } from "@/lib/routine-checkup/normalizer";
 import {
+  type ParsedSplitDraft,
+  parseRoutinePaste,
+} from "@/lib/routine-checkup/pre-parser";
+import {
+  type ReadinessScoreResult,
+  computeReadinessScore,
+} from "@/lib/routine-checkup/readiness-score";
+import { serializeCanonicalSplit } from "@/lib/routine-checkup/canonicalizer";
+import { ConfirmSplitPanel } from "@/components/routine-checkup/confirm-split-panel";
+import { ReadinessScoreBadge } from "@/components/routine-checkup/readiness-score-badge";
+import {
   type CheckupRecommendationItem,
   EXPERIENCE_LEVEL_LABELS,
   type ExperienceLevel,
@@ -71,8 +82,16 @@ export function RoutineCheckupClient() {
   const [inputMode, setInputMode] = React.useState<"paste" | "quick-form">(
     "paste"
   );
+  const [pasteStage, setPasteStage] = React.useState<"paste" | "confirm">(
+    "paste"
+  );
   const [routineText, setRoutineText] = React.useState("");
   const [formatted, setFormatted] = React.useState(false);
+  const [parsedDraft, setParsedDraft] = React.useState<ParsedSplitDraft | null>(
+    null
+  );
+  const [lastSubmittedScore, setLastSubmittedScore] =
+    React.useState<ReadinessScoreResult | null>(null);
 
   const normalizedPreview = React.useMemo(
     () => normalizePastedRoutine(routineText),
@@ -80,6 +99,15 @@ export function RoutineCheckupClient() {
   );
   const canNormalize =
     routineText.length > 0 && routineText !== normalizedPreview;
+
+  const liveScore = React.useMemo(
+    () => (parsedDraft ? computeReadinessScore(parsedDraft) : null),
+    [parsedDraft]
+  );
+  const liveCanonical = React.useMemo(
+    () => (parsedDraft ? serializeCanonicalSplit(parsedDraft) : null),
+    [parsedDraft]
+  );
 
   // 3-step quick form state
   const [goal, setGoal] = React.useState<RoutineGoal>("balanced-hypertrophy");
@@ -109,30 +137,21 @@ export function RoutineCheckupClient() {
     return map;
   }, [citations]);
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
+  async function submitCheckupPayload(
+    payload:
+      | { mode: "paste"; routineText: string }
+      | {
+          mode: "quick-form";
+          goal: RoutineGoal;
+          daysPerWeek: number;
+          priorityMuscle: PriorityMuscle;
+          experienceLevel: ExperienceLevel;
+          notes: string;
+        },
+    scoreForResults: ReadinessScoreResult | null
+  ) {
     setErrorMsg(null);
     setShowSignInCta(false);
-
-    const payload =
-      inputMode === "paste"
-        ? { mode: "paste" as const, routineText }
-        : {
-            mode: "quick-form" as const,
-            goal,
-            daysPerWeek,
-            priorityMuscle,
-            experienceLevel,
-            notes,
-          };
-
-    if (inputMode === "paste" && normalizedPreview.length < 20) {
-      setErrorMsg(
-        "Paste at least 20 characters describing your weekly workout split."
-      );
-      return;
-    }
-
     setSubmitting(true);
     try {
       const response = await fetch("/api/routine-checkup", {
@@ -171,11 +190,52 @@ export function RoutineCheckupClient() {
       setCitations(data.citations ?? []);
       setCached(Boolean(data.cached));
       setTierUsed(data.tierUsed ?? null);
+      setLastSubmittedScore(scoreForResults);
     } catch {
       setErrorMsg("Network error while running Routine Checkup. Please retry.");
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setErrorMsg(null);
+    setShowSignInCta(false);
+
+    if (inputMode === "paste") {
+      const result = parseRoutinePaste(routineText);
+      if (!result.ok) {
+        setErrorMsg(result.message);
+        return;
+      }
+      setParsedDraft(result.draft);
+      setPasteStage("confirm");
+      return;
+    }
+
+    await submitCheckupPayload(
+      {
+        mode: "quick-form",
+        goal,
+        daysPerWeek,
+        priorityMuscle,
+        experienceLevel,
+        notes,
+      },
+      null
+    );
+  }
+
+  async function handleConfirmRun() {
+    if (!parsedDraft || !liveCanonical || !liveScore) return;
+    await submitCheckupPayload(
+      {
+        mode: "paste",
+        routineText: liveCanonical.summaryText,
+      },
+      liveScore
+    );
   }
 
   async function handleCopySummary() {
@@ -251,9 +311,87 @@ export function RoutineCheckupClient() {
           </button>
         </div>
 
+        {inputMode === "paste" &&
+        pasteStage === "confirm" &&
+        parsedDraft &&
+        liveScore &&
+        liveCanonical ? (
+          <div className="space-y-4">
+            <ConfirmSplitPanel
+              draft={parsedDraft}
+              score={liveScore}
+              canonical={liveCanonical}
+              submitting={submitting}
+              onChangeDraft={setParsedDraft}
+              onBackToPaste={() => {
+                setPasteStage("paste");
+                setErrorMsg(null);
+                setShowSignInCta(false);
+              }}
+              onConfirmRun={() => void handleConfirmRun()}
+            />
+            {errorMsg && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-sm border-2 border-accent-ink bg-badge-abstract p-3 font-mono text-xs font-semibold text-accent-ink"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {inputMode === "paste" ? (
-            <div className="space-y-2">
+            <div className="space-y-3">
+              <div className="rounded-sm border-2 border-border bg-surface p-3 shadow-control">
+                <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-ink">
+                  Cleaner data produces a more accurate assessment
+                </p>
+                <p className="mt-1 font-sans text-xs text-body">
+                  Clean data means your split includes all 5 core variables:
+                </p>
+                <ul className="mt-2 grid gap-1.5 font-mono text-[11px] text-body sm:grid-cols-2">
+                  <li className="flex items-start gap-1.5">
+                    <span className="font-bold text-accent">•</span>
+                    <span>
+                      <strong className="text-ink">Muscle(s) trained</strong>{" "}
+                      (or exercise)
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <span className="font-bold text-accent">•</span>
+                    <span>
+                      <strong className="text-ink">Sets</strong>
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <span className="font-bold text-accent">•</span>
+                    <span>
+                      <strong className="text-ink">Reps</strong>
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <span className="font-bold text-accent">•</span>
+                    <span>
+                      <strong className="text-ink">RIR / RPE</strong>{" "}
+                      (proximity to failure)
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-1.5 sm:col-span-2">
+                    <span className="font-bold text-accent">•</span>
+                    <span>
+                      <strong className="text-ink">Weekly frequency</strong>
+                    </span>
+                  </li>
+                </ul>
+                <p className="mt-2 font-sans text-xs text-muted">
+                  Messy Strong, Hevy, or CSV/TSV exports are pre-parsed free on
+                  your device so you can review and fix anything before spending
+                  a checkup.
+                </p>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="routine-paste-input"
@@ -289,17 +427,17 @@ export function RoutineCheckupClient() {
               <textarea
                 id="routine-paste-input"
                 rows={6}
-                maxLength={2500}
+                maxLength={8000}
                 value={routineText}
                 onChange={(e) => {
                   setRoutineText(e.target.value);
                   setFormatted(false);
                 }}
-                placeholder="Example: 4-day Upper/Lower — Bench 4x8, Incline DB 3x10, Rows 4x8, Squat 4x6, RDL 3x8..."
+                placeholder="Example: 4-day Upper/Lower — Bench 4x8 @2 RIR, Incline DB 3x10 RPE 8, Rows 4x8, Squat 4x6, RDL 3x8..."
                 className="w-full rounded-sm border-2 border-border bg-canvas p-3 font-sans text-sm text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
               />
               <p className="font-mono text-[11px] text-muted">
-                {routineText.length} / 2,500 characters
+                {routineText.length}/8,000 characters
               </p>
             </div>
           ) : (
@@ -437,7 +575,12 @@ export function RoutineCheckupClient() {
               disabled={submitting}
               className="gap-2 font-pixel text-xs uppercase tracking-wider"
             >
-              {submitting ? (
+              {inputMode === "paste" ? (
+                <>
+                  <Sparkles className="h-4 w-4" />
+                  <span>Parse &amp; Review Split</span>
+                </>
+              ) : submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span>AUDITING...</span>
@@ -451,6 +594,7 @@ export function RoutineCheckupClient() {
             </Button>
           </div>
         </form>
+        )}
       </Card>
 
       {showSignInCta && (
@@ -464,6 +608,9 @@ export function RoutineCheckupClient() {
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="accent">CHECKUP VERDICT</Badge>
+                  {lastSubmittedScore && (
+                    <ReadinessScoreBadge result={lastSubmittedScore} compact />
+                  )}
                   {cached && <Badge variant="meta">CACHED • 0 QUOTA</Badge>}
                   {tierUsed && !cached && (
                     <Badge variant="default">{tierUsed.toUpperCase()}</Badge>

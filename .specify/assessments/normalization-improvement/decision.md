@@ -1,0 +1,41 @@
+# Decision: Workout Split Pre-Parser, Confirmation Step, Clean-Data Guidance & Criteria Score
+
+- **Slug**: normalization-improvement
+- **Decided**: 2026-12-31
+- **Verdict**: go
+- **Artifacts reviewed**: intake.md | research.md | problem.md | concept.md
+
+## Scorecard
+
+| Criterion | Rating | Justification |
+|-----------|--------|---------------|
+| Problem validity | strong | `normalizePastedRoutine` currently strips only whitespace and decorative bullets while `formatUserRoutineBlock` hard-truncates at 1,400 chars, risking lost exercises and noisy prompts on Strong/Hevy/spreadsheet pastes, with no clean-data definition or criteria-backed score in the UI. |
+| Evidence strength | adequate | Backed by high-confidence repository inspection across `web/src/lib/routine-checkup/*`, `route.ts`, `routine-checkup-client.tsx`, and Constitution v2.3.0 (`medium` overall confidence in `research.md`), explicitly acknowledging that production paste-format distribution and RIR/RPE omission rates are unlogged assumptions. |
+| Value vs. inaction | strong | Deterministically pre-parsing messy app/spreadsheet pastes into the five core variables with a brief confirmation step prevents silent 1,400-char truncation and wasted free-tier AI quota credits at `0` preprocessing LLM token cost, while adding upfront clean-data clarity and a transparent score. |
+| Feasibility / appetite | adequate | Stakeholder explicitly selected **Option B** (`medium` appetite, 1–2 weeks), accepting the added confirmation-step UI and deterministic parser surface within `/routine-checkup` and `/api/routine-checkup` without requiring database migrations or external dependencies. |
+| Strategic fit | strong | Aligns with Constitution v2.3.0 Principles I (`$0/mo` free-tier, zero extra LLM calls), II (no arbitrary LLM scoring of creator authority or evidence quality), III (Neo-Brutalist Sky Blue tokens & sharp RPG HUD framing), IV (`< 2,000`-token context & quota protection), V (existing routes only), and VI (Vitest + Playwright MCP gates). |
+| Risk posture | adequate | Option B's scope risks (editor bloat in the confirmation step, unbounded exercise-to-muscle dictionary maintenance, mobile drop-off, and opaque LLM grading) are identified in `concept.md` and mitigated by bounding the confirmation step to lightweight inline edits/defaults, using a finite heuristic muscle map with fallback, and enforcing a deterministic/rubric-bounded score. |
+
+## Verdict & Rationale
+
+**Go** with **Option B — Deterministic Pre-Parser + "Confirm Your Parsed Split" Review Step + Disclaimer & Score**, per explicit stakeholder direction (`"Proceed with B"`). While `concept.md` originally recommended Option A as the smallest-appetite baseline, the stakeholder deliberately opted into Option B's `medium` appetite to give lifters a brief pre-submission confirmation step where parsed variables (including frequently omitted RIR/RPE or misparsed export rows) can be verified and fixed before spending a daily AI quota run or hitting the 1,400-character prompt ceiling. Problem validity, value vs. inaction, and strategic fit all rate `strong`, and evidence strength, feasibility/appetite, and risk posture rate `adequate` (acknowledging the lack of historical paste-format telemetry and bounding Option B's parser/UI rabbit holes for specification).
+
+## If go — Handoff to `/speckit-specify`
+
+- **Problem**: Lifters pasting messy workout exports from third-party apps (Strong, Hevy), spreadsheets (Excel/Google Sheets), or plain-text notes into Routine Checkup waste free-tier prompt budget and risk silent 1,400-character truncation without guaranteed preservation of the five critique variables (muscle(s) trained, sets, reps, RIR/RPE, weekly frequency), while receiving no upfront definition of "clean data" and no criteria-backed score.
+- **Chosen approach**: **Option B — Deterministic Pre-Parser + "Confirm Your Parsed Split" Review Step + Disclaimer & Score**:
+  1. **Zero-Token Deterministic Pre-Parser**: Extend `/routine-checkup` deterministic ingestion to strip Strong/Hevy/CSV/TSV/spreadsheet boilerplate (timestamps, dates, weight columns, rest timers, completed checkmarks, redundant headers) and extract an intermediate structured representation organized around the five core domain variables: **Muscle(s) trained**, **Sets**, **Reps**, **Proximity to failure (RIR / RPE)**, and **Weekly frequency**.
+  2. **"Confirm Your Parsed Split" Review Step**: Present a lightweight, low-friction confirmation view after parsing (before firing `/api/routine-checkup` and deducting quota) showing the detected exercises/days and the five variables, flagging missing fields (such as omitted RIR/RPE), and allowing quick inline corrections or confirmation to serialize a compact, `< 1,400`-char canonical split block for the LLM critique.
+  3. **Clean-Data Disclaimer**: Add a clear disclaimer on the Paste input deck stating that cleaner data produces a more accurate assessment and explicitly defining "clean data" in terms of the five core variables (muscle/exercise, sets, reps, RIR/RPE, and weekly frequency).
+  4. **Score with `?` Criteria Tooltip**: Display a score accompanied by a question-mark (`?`) trigger that reveals the exact scoring criteria on hover (and keyboard focus / mobile tap for accessibility), adhering strictly to Neo-Brutalist Sky Blue design tokens and Constitution Principle II (transparent, deterministic or strictly rubric-bounded criteria—never arbitrary LLM scoring of creator authority or evidence quality).
+- **In scope / out of scope**:
+  - *In scope*: Deterministic pre-parser for Strong/Hevy/CSV/TSV/spreadsheet & freeform pastes; finite heuristic exercise-to-muscle mapping with graceful fallback/override; lightweight "Confirm your parsed split" UI step on `/routine-checkup`; compact canonical serialization into `<user_routine>` (`<= 1,400` chars) and normalized cache-key generation; clean-data disclaimer with clean-data definition; score badge + accessible `?` hover/focus tooltip showing scoring criteria; Vitest unit tests covering messy export fixtures & scoring rules; multi-viewport Dark/Light & Gym-Floor/Nerd Playwright MCP verification.
+  - *Out of scope*: Any extra LLM call for parsing/preprocessing; full-featured workout-tracker spreadsheet builder; exhaustive multi-thousand-exercise database or bespoke parsers for obscure apps; database schema migrations (unless telemetry expansion is explicitly added later); new page routes or Route Handlers outside `/routine-checkup` and `/api/routine-checkup`; changes to the 3-step quick form options or arbitrary LLM scoring of evidence/creators.
+- **Success metrics**:
+  - Representative messy pastes from Strong, Hevy, CSV/TSV spreadsheets, and freeform notes deterministically parse at `0` LLM token cost into a compact canonical summary preserving muscle(s) trained, sets, reps, RIR/RPE, and weekly frequency within the 1,400-character prompt budget.
+  - Users can review, adjust missing/misparsed fields (especially omitted RIR/RPE), and confirm their parsed split in one lightweight step before triggering `/api/routine-checkup` or consuming quota.
+  - Clean-data disclaimer (defining clean data) and score + `?` hover/focus criteria tooltip render cleanly across Deep-Void Dark and Light themes and `390px` / `768px` / `1440px` viewports with zero console/hydration errors and full Vitest + `npm run build` pass.
+- **Carried-forward open questions** (to resolve in `/speckit-specify` / `/speckit-clarify`):
+  - Should the score measure **input data completeness / audit readiness** (100% deterministic across the 5 core variables), **routine quality / Playbook alignment** (derived deterministically from Keep/Tweak/Cut or a strict rubric), or both—and on what exact scale (e.g., `0–100`, `X/5`, or letter grade)?
+  - Should the "Confirm your parsed split" step allow a fast "Skip & run as-is" / single-click confirm path when all 5 variables are cleanly detected, to minimize mobile friction?
+  - When a user omits RIR/RPE in their paste and does not fill it in during confirmation, should it be passed explicitly as `"RIR/RPE: unspecified"` (prompting a targeted Tweak/note) rather than assuming an intensity default?

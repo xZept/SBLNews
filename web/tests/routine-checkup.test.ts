@@ -357,13 +357,21 @@ describe("Routine Checkup validation, safety & JSON parsing (Bundle 3)", () => {
     expect(legsBeginner).toContain("Experience Level: Beginner");
   });
 
-  it("renders RoutineCheckupClient with Normalize formatting button and without Load sample Upper/Lower split", () => {
+  it("renders RoutineCheckupClient with Parse & Review Split, 5-variable disclaimer, Normalize formatting, and 3-Step Quick Form tab", () => {
     const html = renderToStaticMarkup(React.createElement(RoutineCheckupClient));
     expect(html).toContain("Paste My Split");
     expect(html).toContain("3-Step Quick Form");
     expect(html).toContain("Normalize formatting");
     expect(html).not.toContain("Load sample Upper/Lower split");
-    expect(html).toContain("RUN CHECKUP");
+    expect(html).toContain("Parse &amp; Review Split");
+    expect(html).toContain("8,000");
+    // Clean-data disclaimer explicitly links cleaner data to accuracy and names all 5 core variables
+    expect(html).toContain("Cleaner data produces a more accurate assessment");
+    expect(html).toContain("Muscle(s) trained");
+    expect(html).toContain("Sets");
+    expect(html).toContain("Reps");
+    expect(html).toContain("RIR / RPE");
+    expect(html).toContain("Weekly frequency");
   });
 });
 
