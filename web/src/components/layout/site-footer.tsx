@@ -16,6 +16,9 @@ export function SiteFooter() {
           aria-label="Footer navigation"
           className="flex flex-wrap items-center gap-x-4 gap-y-2"
         >
+          <Link href="/guide" className="hover:text-accent hover:underline">
+            Guide
+          </Link>
           <Link href="/guidelines" className="hover:text-accent hover:underline">
             Training Playbook
           </Link>
@@ -38,6 +41,19 @@ export function SiteFooter() {
             For Recruiters / Architecture
           </Link>
         </nav>
+      </div>
+
+      <div className="border-t border-divider">
+        <p className="mx-auto max-w-6xl px-4 py-3 font-mono text-xs text-muted sm:px-6">
+          SBL News is an independent aggregator and is not affiliated with,
+          sponsored by, or endorsed by any featured creator.{" "}
+          <Link
+            href="/guide#disclaimer"
+            className="font-semibold text-ink underline hover:text-accent"
+          >
+            Creator Attribution &amp; Disclaimer
+          </Link>
+        </p>
       </div>
     </footer>
   );

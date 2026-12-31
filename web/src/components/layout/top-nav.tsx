@@ -20,7 +20,7 @@ const NAV_LINKS = [
   { href: "/guidelines", label: APP_COPY.playbookNavLabel },
   { href: "/routine-checkup", label: "Checkup" },
   { href: "/profile?tab=saved", matchPath: "/profile", label: APP_COPY.savedNavLabel, icon: "bookmark" as const },
-  { href: "/methodology", label: "Methodology" },
+  { href: "/guide", label: "Guide" },
 ] as const;
 
 export async function fetchIsAdmin(

@@ -4,8 +4,10 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const mockUsePathname = vi.fn(() => "/");
+
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
+  usePathname: () => mockUsePathname(),
 }));
 
 const mockUseAccountProfile = vi.fn(() => ({
@@ -269,7 +271,11 @@ describe("TopNav Friends & Chat drawer trigger (gated by NEXT_PUBLIC_ENABLE_SOCI
 });
 
 describe("TopNav navigation links & DisplayModeToggle", () => {
-  it("renders Feed, Playbook, Saved, Methodology, and Gym-Floor/Nerd toggle while omitting /search", () => {
+  afterEach(() => {
+    mockUsePathname.mockReturnValue("/");
+  });
+
+  it("renders Feed, Playbook, Checkup, Saved, Guide, and Gym-Floor/Nerd toggle while omitting /methodology and /search", () => {
     const html = renderToStaticMarkup(React.createElement(TopNav));
 
     const desktopNavMatch = html.match(
@@ -291,13 +297,42 @@ describe("TopNav navigation links & DisplayModeToggle", () => {
       expect(navHtml).toContain("Checkup");
       expect(navHtml).toContain('href="/profile?tab=saved"');
       expect(navHtml).toContain("Saved");
-      expect(navHtml).toContain('href="/methodology"');
-      expect(navHtml).toContain("Methodology");
+      expect(navHtml).toContain('href="/guide"');
+      expect(navHtml).toContain("Guide");
+      expect(navHtml).not.toContain('href="/methodology"');
+      expect(navHtml).not.toContain("Methodology");
       expect(navHtml).not.toContain('href="/search"');
       expect(navHtml).not.toContain(">Search<");
     }
 
     expect(html).toContain("Gym-Floor");
     expect(html).toContain("Nerd");
+  });
+
+  it("highlights the Guide link with active Sky Blue classes on /guide, /guide#disclaimer, and /guide/...", () => {
+    for (const pathname of ["/guide", "/guide#disclaimer", "/guide/overview"]) {
+      mockUsePathname.mockReturnValue(pathname);
+      const html = renderToStaticMarkup(React.createElement(TopNav));
+
+      const desktopNavMatch = html.match(
+        /<nav aria-label="Primary navigation"[^>]*>([\s\S]*?)<\/nav>/
+      );
+      const mobileNavMatch = html.match(
+        /<nav aria-label="Mobile navigation"[^>]*>([\s\S]*?)<\/nav>/
+      );
+
+      expect(desktopNavMatch).not.toBeNull();
+      expect(mobileNavMatch).not.toBeNull();
+
+      for (const navHtml of [desktopNavMatch![1], mobileNavMatch![1]]) {
+        const guideLinkMatch = navHtml.match(
+          /<a[^>]*href="\/guide"[^>]*>[\s\S]*?<\/a>/
+        );
+        expect(guideLinkMatch).not.toBeNull();
+        expect(guideLinkMatch![0]).toContain("bg-accent");
+        expect(guideLinkMatch![0]).toContain("text-accent-ink");
+        expect(guideLinkMatch![0]).toContain("shadow-control");
+      }
+    }
   });
 });
