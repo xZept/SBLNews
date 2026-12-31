@@ -1,10 +1,14 @@
-import type { AiCitationStudy } from "@/lib/queries/projections";
+import type {
+  AiCitationStudy,
+  TranscriptChunkMatch,
+} from "@/lib/queries/projections";
 import {
   formatTimestampLabel,
   sanitizeTimestampSeconds,
 } from "@/lib/ai-search/timestamps";
 
 export const MAX_AI_CONTEXT_TOKENS = 1999;
+export const MAX_CHUNK_EXCERPT_CHARS = 260;
 
 const CHARS_PER_TOKEN = 3.5;
 
@@ -19,6 +23,8 @@ interface FieldLimits {
   maxAnchors: number;
   limitationItem: number;
   maxLimitations: number;
+  chunkItem: number;
+  maxChunks: number;
 }
 
 const DEFAULT_FIELD_LIMITS: FieldLimits = {
@@ -32,6 +38,8 @@ const DEFAULT_FIELD_LIMITS: FieldLimits = {
   maxAnchors: 2,
   limitationItem: 130,
   maxLimitations: 3,
+  chunkItem: 220,
+  maxChunks: 2,
 };
 
 const COMPACT_FIELD_LIMITS: FieldLimits = {
@@ -45,6 +53,14 @@ const COMPACT_FIELD_LIMITS: FieldLimits = {
   maxAnchors: 2,
   limitationItem: 85,
   maxLimitations: 2,
+  chunkItem: 160,
+  maxChunks: 2,
+};
+
+const TIGHT_CHUNK_FIELD_LIMITS: FieldLimits = {
+  ...COMPACT_FIELD_LIMITS,
+  chunkItem: 120,
+  maxChunks: 1,
 };
 
 const MINIMAL_FIELD_LIMITS: FieldLimits = {
@@ -58,6 +74,8 @@ const MINIMAL_FIELD_LIMITS: FieldLimits = {
   maxAnchors: 1,
   limitationItem: 60,
   maxLimitations: 1,
+  chunkItem: 0,
+  maxChunks: 0,
 };
 
 export const AI_SYNTHESIS_SYSTEM_PROMPT = `You are SBL News's evidence-based strength and hypertrophy synthesis assistant.
@@ -97,7 +115,8 @@ function sanitizeAndCap(value: string, maxChars: number): string {
 
 function formatStudyBlock(
   study: AiCitationStudy,
-  limits: FieldLimits
+  limits: FieldLimits,
+  studyChunks: TranscriptChunkMatch[] = []
 ): string {
   const title = sanitizeAndCap(study.title, limits.title);
   const creator = sanitizeAndCap(study.creator_name, limits.creator);
@@ -143,11 +162,35 @@ function formatStudyBlock(
     .map((item) => sanitizeAndCap(item, limits.limitationItem))
     .filter(Boolean);
 
+  const chunkExcerpts =
+    limits.maxChunks > 0 && limits.chunkItem > 0
+      ? studyChunks
+          .slice(0, limits.maxChunks)
+          .map((chunk) => {
+            const safeSec =
+              sanitizeTimestampSeconds(
+                chunk.start_seconds,
+                study.duration_seconds
+              ) ?? 0;
+            const prefix = `[${study.citation_label} @ ${formatTimestampLabel(safeSec)}] `;
+            const maxBody = Math.max(
+              20,
+              Math.min(limits.chunkItem, MAX_CHUNK_EXCERPT_CHARS - prefix.length)
+            );
+            const excerpt = sanitizeAndCap(chunk.chunk_text, maxBody);
+            return excerpt ? `${prefix}${excerpt}` : "";
+          })
+          .filter(Boolean)
+      : [];
+
   const lines = [
     `[${study.citation_label}] ${title} (${creator}, ${study.publication_year})`,
     `Hub: ${hub} | Trained Focus: ${study.is_trained_population ? "Yes" : "No"}`,
     `Takeaway: ${takeaway}`,
     `Claims: ${claims.length > 0 ? claims.join("; ") : "None extracted"}`,
+    ...(chunkExcerpts.length > 0
+      ? [`Transcript Excerpts: ${chunkExcerpts.join(" | ")}`]
+      : []),
     `Research Anchors: ${anchors.length > 0 ? anchors.join("; ") : "None attached"}`,
     `Limitations: ${limitations.length > 0 ? limitations.join("; ") : "None reported"}`,
   ];
@@ -161,12 +204,14 @@ function wrapContext(blocks: string[]): string {
 
 /**
  * Deterministically builds a `< 2,000`-token creator-video context across the
- * top 3-5 retrieved items using only structured metadata (zero raw transcripts).
- * Trims per-video text fields first and, if still above budget, drops items
- * beyond the top 3 before applying a hard character cap.
+ * top 3-5 retrieved items using structured metadata plus optional bounded
+ * server-side transcript chunk excerpts (`[Sx @ MM:SS]`).
+ * Trims per-video text fields and chunk excerpts first and, if still above
+ * budget, drops items beyond the top 3 before applying a hard character cap.
  */
 export function buildAiStudyContext(
-  studies: AiCitationStudy[]
+  studies: AiCitationStudy[],
+  matchedChunks: TranscriptChunkMatch[] = []
 ): BuiltAiStudyContext {
   const candidates = studies.slice(0, 5);
   if (candidates.length === 0) {
@@ -177,14 +222,27 @@ export function buildAiStudyContext(
     };
   }
 
+  const chunksByStudyId = new Map<string, TranscriptChunkMatch[]>();
+  for (const chunk of matchedChunks) {
+    const existing = chunksByStudyId.get(chunk.study_id);
+    if (existing) {
+      existing.push(chunk);
+    } else {
+      chunksByStudyId.set(chunk.study_id, [chunk]);
+    }
+  }
+
   const profiles: FieldLimits[] = [
     DEFAULT_FIELD_LIMITS,
     COMPACT_FIELD_LIMITS,
+    TIGHT_CHUNK_FIELD_LIMITS,
     MINIMAL_FIELD_LIMITS,
   ];
 
   for (const limits of profiles) {
-    const blocks = candidates.map((study) => formatStudyBlock(study, limits));
+    const blocks = candidates.map((study) =>
+      formatStudyBlock(study, limits, chunksByStudyId.get(study.id) ?? [])
+    );
     const text = wrapContext(blocks);
     const tokens = estimateTokenCount(text);
     if (tokens <= MAX_AI_CONTEXT_TOKENS) {

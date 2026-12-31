@@ -51,7 +51,7 @@ const GUIDE_FEATURES: readonly GuideFeatureEntry[] = [
       "Browse daily breakdowns of long-form, evidence-based fitness videos (no Shorts) organized into clean cards. Toggle between Gym-Floor Mode for quick, actionable takeaways you can apply in your next workout and Nerd Mode for study context, caveats, and cited research anchors.",
     whenToUse:
       "Scan the feed between sessions when you want practical training updates without watching hour-long videos, or switch to Nerd Mode when you want to verify the reasoning behind a recommendation.",
-    launchHref: "/",
+    launchHref: "/feed",
     launchLabel: "Open Feed",
   },
   {
@@ -97,7 +97,7 @@ const GUIDE_FEATURES: readonly GuideFeatureEntry[] = [
       "Enter or paste your current weekly workout split to check your volume, frequency, and exercise balance against the Playbook's baseline ranges and get clear, practical observations about potential gaps or redundancies.",
     whenToUse:
       "Run a checkup before starting a new training block or whenever you feel stalled and want a quick sanity check on your weekly programming.",
-    launchHref: "/routine-checkup",
+    launchHref: "/",
     launchLabel: "Run Checkup",
   },
   {
@@ -112,7 +112,7 @@ const GUIDE_FEATURES: readonly GuideFeatureEntry[] = [
       "Opening any breakdown card from the feed reveals structured takeaways, scope caveats, linked study references, and direct ?t= timestamp links that jump straight to the exact moment on the creator's original YouTube video.",
     whenToUse:
       "Open a breakdown whenever a claim surprises you or you want to watch the creator's full explanation, nuance, and demonstrations in context on YouTube.",
-    launchHref: "/",
+    launchHref: "/feed",
     launchLabel: "Browse Breakdowns",
   },
   {
@@ -127,9 +127,9 @@ const GUIDE_FEATURES: readonly GuideFeatureEntry[] = [
       "Bookmark useful video breakdowns so you can revisit them quickly later without losing track of key training cues or references.",
     whenToUse:
       "Save breakdowns you plan to test in your upcoming mesocycle, exercise substitutions you want handy on leg day, or deep-dive videos to watch in full later.",
-    launchHref: "/profile?tab=saved",
-    launchLabel: "Open Saved",
-    note: "Guests can save breakdowns locally in the browser with no account required. Sign in to sync your saved library across devices.",
+    launchHref: "/profile",
+    launchLabel: "Open Profile",
+    note: "Access your Saved Library strictly from your user Profile. Guests can save breakdowns locally in the browser with no account required. Sign in to sync your saved library across devices.",
   },
 ];
 
@@ -180,14 +180,6 @@ const GO_DEEPER_LINKS = [
     title: "Methodology & Standards",
     description:
       "See how the curated YouTube allowlist, Shorts filter, deterministic hybrid search, and human-reviewed Playbook updates work.",
-  },
-  {
-    href: "/architecture",
-    badge: "ENGINEERING",
-    badgeVariant: "rct" as const,
-    title: "Architecture & Stack",
-    description:
-      "Explore the technical architecture, ingestion pipeline, data boundaries, and design system powering SBL News.",
   },
 ] as const;
 
@@ -299,7 +291,7 @@ export default function GuidePage() {
         >
           Go Deeper
         </h2>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4">
           {GO_DEEPER_LINKS.map((item) => (
             <Link
               key={item.href}

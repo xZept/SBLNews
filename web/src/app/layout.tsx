@@ -53,9 +53,10 @@ function resolveMetadataBase(): URL {
 
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
-  title: "SBL News — Science-Based Lifting Research Feed & Evidence Matrix",
+  title:
+    "SBL News — Science-Based Lifting Creator Feed, Playbook & Routine Checkup",
   description:
-    "Daily peer-reviewed resistance training, hypertrophy, and strength research with deterministic evidence scoring and living training guidelines.",
+    "Plain-English resistance-training takeaways from curated science-based lifting creators, a 25-variable Training Playbook, and an evidence-grounded Routine Checkup.",
   icons: {
     icon: [
       { url: "/favicon.ico?v=2", sizes: "any" },
@@ -66,9 +67,10 @@ export const metadata: Metadata = {
     ],
   },
   openGraph: {
-    title: "SBL News — Science-Based Lifting Research Feed & Evidence Matrix",
+    title:
+      "SBL News — Science-Based Lifting Creator Feed, Playbook & Routine Checkup",
     description:
-      "Daily peer-reviewed resistance training, hypertrophy, and strength research with deterministic evidence scoring and living training guidelines.",
+      "Plain-English resistance-training takeaways from curated science-based lifting creators, a 25-variable Training Playbook, and an evidence-grounded Routine Checkup.",
     siteName: "SBL News",
     type: "website",
     images: [
@@ -82,9 +84,10 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary",
-    title: "SBL News — Science-Based Lifting Research Feed & Evidence Matrix",
+    title:
+      "SBL News — Science-Based Lifting Creator Feed, Playbook & Routine Checkup",
     description:
-      "Daily peer-reviewed resistance training, hypertrophy, and strength research with deterministic evidence scoring and living training guidelines.",
+      "Plain-English resistance-training takeaways from curated science-based lifting creators, a 25-variable Training Playbook, and an evidence-grounded Routine Checkup.",
     images: ["/img/logo.png"],
   },
 };

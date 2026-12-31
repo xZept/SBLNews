@@ -269,6 +269,7 @@ export async function toggleCommentEndorsementAction(
 
   revalidatePath(`/study/${comment.study_id}`);
   revalidatePath("/");
+  revalidatePath("/feed");
 
   return { ok: true, endorsed, helpfulCount };
 }

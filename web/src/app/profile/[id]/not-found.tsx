@@ -21,7 +21,7 @@ export default function ProfileNotFound() {
         </div>
         <div className="pt-1">
           <Button asChild variant="primary">
-            <Link href="/">Main Research Feed</Link>
+            <Link href="/feed">Main Research Feed</Link>
           </Button>
         </div>
       </Card>

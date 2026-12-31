@@ -65,6 +65,7 @@ export async function toggleVoteAction(input: {
     }
 
     revalidatePath("/");
+    revalidatePath("/feed");
     revalidatePath(`/study/${studyId}`);
     return { ok: true, voted: false };
   }
@@ -83,6 +84,7 @@ export async function toggleVoteAction(input: {
   }
 
   revalidatePath("/");
+  revalidatePath("/feed");
   revalidatePath(`/study/${studyId}`);
   return { ok: true, voted: true };
 }

@@ -162,7 +162,7 @@ describe("Routine Checkup validation, safety & JSON parsing (Bundle 3)", () => {
     expect(parseRoutineCheckupJson('{"headline":"x"}')).toBeNull();
   });
 
-  it("normalizes equivalent quick-form and paste cache keys deterministically", async () => {
+  it("normalizes equivalent quick-form and paste cache keys deterministically and isolates includeRewrite", async () => {
     const k1 = await normalizeRoutineCheckupCacheKey({
       mode: "paste",
       routineText: "  Upper/Lower   4x/week: Bench 3x8  ",
@@ -172,6 +172,14 @@ describe("Routine Checkup validation, safety & JSON parsing (Bundle 3)", () => {
       routineText: "upper/lower 4x/week: bench 3x8",
     });
     expect(k1.cacheKey).toBe(k2.cacheKey);
+
+    const kRewrite = await normalizeRoutineCheckupCacheKey({
+      mode: "paste",
+      routineText: "upper/lower 4x/week: bench 3x8",
+      includeRewrite: true,
+    });
+    expect(kRewrite.cacheKey).not.toBe(k1.cacheKey);
+    expect(kRewrite.filterSignature).toContain("rewrite=1");
   });
 
   it("accepts all refreshed hypertrophy goals, 1..7 days, legs, arms, and experience levels; rejects legacy goals and out-of-range days", () => {
@@ -357,7 +365,7 @@ describe("Routine Checkup validation, safety & JSON parsing (Bundle 3)", () => {
     expect(legsBeginner).toContain("Experience Level: Beginner");
   });
 
-  it("renders RoutineCheckupClient with Parse & Review Split, 5-variable disclaimer, Normalize formatting, and 3-Step Quick Form tab", () => {
+  it("renders RoutineCheckupClient cleanly without AccountProfileProvider, single-h1 safe, and with Saved Splits drawer", () => {
     const html = renderToStaticMarkup(React.createElement(RoutineCheckupClient));
     expect(html).toContain("Paste My Split");
     expect(html).toContain("3-Step Quick Form");
@@ -372,6 +380,9 @@ describe("Routine Checkup validation, safety & JSON parsing (Bundle 3)", () => {
     expect(html).toContain("Reps");
     expect(html).toContain("RIR / RPE");
     expect(html).toContain("Weekly frequency");
+    expect(html).toContain("SAVED SPLITS");
+    // Must never render an <h1> inside RoutineCheckupClient so / preserves single <h1>
+    expect(html).not.toContain("<h1");
   });
 });
 
@@ -458,5 +469,97 @@ describe("POST /api/routine-checkup route handler", () => {
     );
     expect(res.status).toBe(503);
     expect(mockRefundAnonAiQuota).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports includeRewrite=true and keeps serialized audit output strictly under 7,900 chars", async () => {
+    mockGetCachedAiSynthesisServer.mockResolvedValueOnce(null);
+    mockCheckAndIncrementAnonAiQuota.mockResolvedValueOnce({
+      allowed: true,
+      isAdmin: false,
+      isAnonymous: true,
+      dailyLimit: 3,
+      usedToday: 1,
+      remainingToday: 2,
+      resetsAtUtc: "2026-12-30T00:00:00Z",
+    });
+
+    const largeRewritePayload = {
+      headline: "Solid 4-day split with balanced push/pull tweaks.",
+      weeklySetGuidance: "Aim for 10-16 direct sets per major muscle weekly.",
+      items: [
+        {
+          category: "keep",
+          title: "4-Day Upper/Lower Cadence",
+          gymFloorAction: "Keep hitting each muscle twice weekly with 1-2 RIR.",
+          nerdRationale: "Grade A evidence supports 2x/week frequency.",
+          guidelineSlug: "optimal-training-frequency",
+          citationLabels: [],
+        },
+        {
+          category: "tweak",
+          title: "Add Direct Hamstring Isolation",
+          gymFloorAction: "Include 3 sets of seated leg curls on Lower B.",
+          nerdRationale: "Balances quad-to-hamstring direct volume ratio.",
+          guidelineSlug: "training-volume-and-experience",
+          citationLabels: [],
+        },
+      ],
+      rewrittenSplit: {
+        rationale: "Balanced 2x/week Upper/Lower split within <=8 sets/session.",
+        days: [
+          {
+            dayLabel: "Upper A",
+            exercises: [
+              {
+                exerciseName: "Bench Press",
+                muscleGroup: "Chest",
+                sets: 4,
+                reps: "6-8",
+                rirRpe: "2 RIR",
+              },
+              {
+                exerciseName: "Chest-Supported Row",
+                muscleGroup: "Back",
+                sets: 4,
+                reps: "8-10",
+                rirRpe: "2 RIR",
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    mockSynthesizeWithFailover.mockImplementationOnce(async () => ({
+      tierUsed: "groq",
+      stream: (async function* () {
+        yield JSON.stringify(largeRewritePayload);
+      })(),
+    }));
+
+    const { POST } = await import("../src/app/api/routine-checkup/route");
+    const res = await POST(
+      new Request("http://localhost:3000/api/routine-checkup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-real-ip": "203.0.113.88",
+        },
+        body: JSON.stringify({
+          mode: "quick-form",
+          goal: "balanced-hypertrophy",
+          daysPerWeek: 4,
+          priorityMuscle: "chest",
+          includeRewrite: true,
+        }),
+      })
+    );
+
+    const json = (await res.json()) as {
+      audit?: { rewrittenSplit?: { days: unknown[] } | null };
+    };
+    expect(res.status).toBe(200);
+    expect(json.audit?.rewrittenSplit?.days).toHaveLength(1);
+    expect(JSON.stringify(json.audit).length).toBeLessThan(7900);
   });
 });

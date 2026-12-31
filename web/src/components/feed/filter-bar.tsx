@@ -390,7 +390,7 @@ export function FilterBar({
     >
       <div className="mb-2 flex items-center justify-between border-b-2 border-border/15 pb-1.5">
         <span className="font-pixel text-[10px] font-bold uppercase tracking-wider text-muted">
-          QUEST BOARD • FILTER &amp; SEARCH DECK
+          CREATOR FEED • FILTER &amp; SEARCH DECK
         </span>
         <span className="font-mono text-xs font-semibold text-muted">
           {activeTotalCount} {activeTotalCount === 1 ? "video" : "videos"}

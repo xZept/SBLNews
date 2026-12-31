@@ -194,11 +194,12 @@ describe("bulkModerateStudiesAction", () => {
     ]);
 
     expect(mockRevalidatePath).toHaveBeenCalledWith("/");
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/feed");
     expect(mockRevalidatePath).toHaveBeenCalledWith("/search");
     expect(mockRevalidatePath).toHaveBeenCalledWith("/admin/review");
     expect(mockRevalidatePath).toHaveBeenCalledWith(`/study/${id1}`);
     expect(mockRevalidatePath).toHaveBeenCalledWith(`/study/${id2}`);
-    expect(mockRevalidatePath).toHaveBeenCalledTimes(5);
+    expect(mockRevalidatePath).toHaveBeenCalledTimes(6);
   });
 
   it("records per-item failures when a row is no longer pending or errors", async () => {
@@ -234,6 +235,7 @@ describe("bulkModerateStudiesAction", () => {
     });
 
     expect(mockRevalidatePath).toHaveBeenCalledWith("/");
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/feed");
     expect(mockRevalidatePath).toHaveBeenCalledWith("/search");
     expect(mockRevalidatePath).toHaveBeenCalledWith("/admin/review");
     expect(mockRevalidatePath).toHaveBeenCalledWith(`/study/${idOk}`);

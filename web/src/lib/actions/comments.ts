@@ -65,6 +65,7 @@ export async function createCommentAction(input: {
 
   revalidatePath(`/study/${studyId}`);
   revalidatePath("/");
+  revalidatePath("/feed");
   return { ok: true, commentId: data.id };
 }
 
@@ -244,5 +245,6 @@ export async function deleteCommentAction(input: {
 
   revalidatePath(`/study/${existing.study_id}`);
   revalidatePath("/");
+  revalidatePath("/feed");
   return { ok: true, commentId };
 }

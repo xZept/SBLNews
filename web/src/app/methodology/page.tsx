@@ -96,8 +96,8 @@ export default function MethodologyPage() {
             </Link>{" "}
             or the pipeline CLI; manual submissions default to{" "}
             <code>pending</code> moderation before appearing on{" "}
-            <Link href="/" className="font-semibold text-ink underline">
-              /
+            <Link href="/feed" className="font-semibold text-ink underline">
+              /feed
             </Link>
             .
           </p>
@@ -226,8 +226,8 @@ export default function MethodologyPage() {
           </div>
           <p className="max-w-[70ch] text-sm sm:text-base leading-relaxed text-body">
             Contributor <strong className="text-ink">Aura</strong> scores on{" "}
-            <Link href="/" className="font-semibold text-ink underline">
-              /
+            <Link href="/feed" className="font-semibold text-ink underline">
+              /feed
             </Link>{" "}
             and profile pages are computed 100% deterministically by PostgreSQL
             triggers—never by an LLM—from verifiable community actions, subject

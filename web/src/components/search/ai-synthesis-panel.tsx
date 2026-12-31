@@ -33,6 +33,45 @@ import {
   resolveGuidelineLabel,
 } from "@/lib/queries/study-badges";
 
+function collectStudyTimestampJumps(
+  study: AiCitationStudy,
+  maxJumps = 4
+): Array<{ sec: number; label: string }> {
+  const seen = new Set<number>();
+  const jumps: Array<{ sec: number; label: string }> = [];
+
+  for (const rawSec of study.relevant_timestamps ?? []) {
+    const sec = sanitizeTimestampSeconds(rawSec, study.duration_seconds);
+    if (sec === null || seen.has(sec)) continue;
+    seen.add(sec);
+    jumps.push({
+      sec,
+      label: `Jump to relevant moment at ${formatTimestampLabel(sec)}`,
+    });
+    if (jumps.length >= maxJumps) {
+      return jumps.sort((a, b) => a.sec - b.sec);
+    }
+  }
+
+  for (const claim of study.extracted_claims ?? []) {
+    const sec = sanitizeTimestampSeconds(
+      claim.start_seconds,
+      study.duration_seconds
+    );
+    if (sec === null || seen.has(sec)) continue;
+    seen.add(sec);
+    jumps.push({
+      sec,
+      label: claim.claim,
+    });
+    if (jumps.length >= maxJumps) {
+      break;
+    }
+  }
+
+  return jumps.sort((a, b) => a.sec - b.sec);
+}
+
 interface AiSynthesisPanelProps {
   query: string;
   answerMarkdown: string;
@@ -287,7 +326,9 @@ export function AiSynthesisPanel({
           </div>
 
           <div className="space-y-3">
-            {citations.map((study) => (
+            {citations.map((study) => {
+              const timestampJumps = collectStudyTimestampJumps(study);
+              return (
               <article
                 key={study.id}
                 className="rounded-md border-2 border-border bg-canvas p-3"
@@ -327,38 +368,18 @@ export function AiSynthesisPanel({
                       {study.creator_name} ({study.publication_year})
                     </p>
 
-                    {study.extracted_claims.some(
-                      (c) =>
-                        sanitizeTimestampSeconds(
-                          c.start_seconds,
-                          study.duration_seconds
-                        ) !== null
-                    ) && (
+                    {timestampJumps.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        {study.extracted_claims
-                          .map((claim, idx) => ({
-                            idx,
-                            claim: claim.claim,
-                            sec: sanitizeTimestampSeconds(
-                              claim.start_seconds,
-                              study.duration_seconds
-                            ),
-                          }))
-                          .filter(
-                            (entry): entry is { idx: number; claim: string; sec: number } =>
-                              entry.sec !== null
-                          )
-                          .slice(0, 3)
-                          .map((entry) => (
-                            <Link
-                              key={`${study.id}-ts-${entry.idx}`}
-                              href={`/study/${study.id}?t=${entry.sec}`}
-                              title={entry.claim}
-                              className="inline-flex items-center gap-1 rounded-sm border-[1.5px] border-border bg-surface px-2 py-0.5 font-mono text-[11px] font-bold text-ink hover:bg-accent hover:text-accent-ink"
-                            >
-                              <span>&#9654; {formatTimestampLabel(entry.sec)}</span>
-                            </Link>
-                          ))}
+                        {timestampJumps.map((entry) => (
+                          <Link
+                            key={`${study.id}-ts-${entry.sec}`}
+                            href={`/study/${study.id}?t=${entry.sec}`}
+                            title={entry.label}
+                            className="inline-flex items-center gap-1 rounded-sm border-[1.5px] border-border bg-surface px-2 py-0.5 font-mono text-[11px] font-bold text-ink hover:bg-accent hover:text-accent-ink"
+                          >
+                            <span>&#9654; {formatTimestampLabel(entry.sec)}</span>
+                          </Link>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -366,13 +387,7 @@ export function AiSynthesisPanel({
                   <a
                     href={buildYouTubeTimestampUrl(
                       study.primary_url,
-                      study.extracted_claims.find(
-                        (c) =>
-                          sanitizeTimestampSeconds(
-                            c.start_seconds,
-                            study.duration_seconds
-                          ) !== null
-                      )?.start_seconds,
+                      timestampJumps[0]?.sec ?? null,
                       study.duration_seconds
                     )}
                     target="_blank"
@@ -419,7 +434,8 @@ export function AiSynthesisPanel({
                   </div>
                 )}
               </article>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

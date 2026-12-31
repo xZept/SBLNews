@@ -34,6 +34,12 @@ const mockServiceClient = {
 
 const mockGetUser = vi.fn();
 const mockGetAiCitationStudies = vi.fn();
+const mockGenerateQueryEmbedding = vi.fn<
+  (...args: unknown[]) => Promise<number[] | null>
+>(async () => Array(768).fill(0.01));
+const mockMatchVideoTranscriptChunks = vi.fn<
+  (...args: unknown[]) => Promise<unknown[]>
+>(async () => []);
 const mockGetMyAiQuotaStatus = vi.fn();
 const mockCheckAndIncrementAiQuota = vi.fn();
 const mockRefundAiQuota = vi.fn();
@@ -85,6 +91,22 @@ vi.mock("@/lib/queries/studies", () => ({
   getAiCitationStudies: (...args: unknown[]) =>
     mockGetAiCitationStudies(...args),
 }));
+
+vi.mock("@/lib/queries/embeddings", () => ({
+  GEMINI_EMBEDDING_MODEL: "gemini-embedding-001",
+  generateQueryEmbedding: (...args: unknown[]) =>
+    mockGenerateQueryEmbedding(...args),
+}));
+
+vi.mock("@/lib/queries/chunks", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../src/lib/queries/chunks")>();
+  return {
+    ...actual,
+    matchVideoTranscriptChunks: (...args: unknown[]) =>
+      mockMatchVideoTranscriptChunks(...args),
+  };
+});
 
 vi.mock("@/lib/ai-search/quota-and-cache", () => ({
   getMyAiQuotaStatus: (...args: unknown[]) => mockGetMyAiQuotaStatus(...args),
@@ -887,7 +909,7 @@ function collectAppRoutes(
 }
 
 describe("Constitution Principle V route-boundary enforcement", () => {
-  it("exposes strictly Constitution v2.4.0 approved user-facing page routes and internal route handlers", () => {
+  it("exposes strictly Constitution v2.5.0 approved user-facing page routes and internal route handlers", () => {
     const appDir = path.resolve(__dirname, "../src/app");
 
     const pageRoutes = collectAppRoutes(appDir, "page.tsx");
@@ -897,6 +919,7 @@ describe("Constitution Principle V route-boundary enforcement", () => {
       "/",
       "/admin/review",
       "/architecture",
+      "/feed",
       "/guide",
       "/guidelines",
       "/methodology",

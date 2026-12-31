@@ -4,9 +4,9 @@ import { RoutineCheckupClient } from "@/components/routine-checkup/routine-check
 import { Badge } from "@/components/ui/badge";
 
 export const metadata: Metadata = {
-  title: "Routine Checkup — Evidence-Based Workout Audit | SBL News",
+  title: "Routine Checkup v2 — Volume Analytics & Workout Audit | SBL News",
   description:
-    "Audit your weekly lifting split against the SBL News Training Playbook and curated creator breakdowns to get actionable Keep, Tweak, and Cut recommendations.",
+    "Audit your weekly lifting split with direct-sets-only volume analytics, deterministic v2 split tweaks, Training Playbook citations, Hevy/Strong CSV exports, and saved splits.",
 };
 
 export default function RoutineCheckupPage() {
@@ -18,12 +18,12 @@ export default function RoutineCheckupPage() {
           <h1 className="font-pixel text-2xl font-bold uppercase tracking-tight text-ink sm:text-3xl">
             ROUTINE CHECKUP
           </h1>
-          <Badge variant="accent">KEEP • TWEAK • CUT</Badge>
+          <Badge variant="accent">ANALYTICS • V2 • KEEP/TWEAK/CUT</Badge>
         </div>
         <p className="max-w-[70ch] text-sm leading-relaxed text-body">
-          Paste your weekly workout split or answer 3 quick questions to compare
-          your volume, frequency, and intensity against the Training Playbook
-          and cited creator breakdowns.
+          Paste your weekly workout split or answer 3 quick questions to inspect
+          direct-sets-only volume, antagonist ratios, deterministic v2 tweaks,
+          Hevy/Strong/Markdown exports, and Playbook-grounded coaching.
         </p>
       </header>
 

@@ -76,7 +76,7 @@ export default async function PublicProfilePage({
       <Card variant="dialog" className="p-6 sm:p-8">
         <div className="mb-4 border-b border-divider pb-2">
           <span className="font-pixel text-[10px] font-bold uppercase tracking-wider text-muted">
-            CHARACTER SHEET • LIFTER PROFILE
+            COMMUNITY • LIFTER PROFILE
           </span>
         </div>
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start">

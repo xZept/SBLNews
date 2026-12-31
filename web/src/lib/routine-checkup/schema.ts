@@ -56,6 +56,7 @@ export const PasteRoutineInputSchema = z.object({
       (val) => val.length >= 20,
       "Paste at least 20 characters describing your weekly workout split."
     ),
+  includeRewrite: z.boolean().optional().default(false),
 });
 
 export const QuickFormRoutineInputSchema = z.object({
@@ -65,6 +66,7 @@ export const QuickFormRoutineInputSchema = z.object({
   priorityMuscle: PriorityMuscleEnum,
   experienceLevel: ExperienceLevelEnum.default("intermediate"),
   notes: z.string().trim().max(300).optional().default(""),
+  includeRewrite: z.boolean().optional().default(false),
 });
 
 export const RoutineCheckupRequestSchema = z.discriminatedUnion("mode", [
@@ -72,7 +74,10 @@ export const RoutineCheckupRequestSchema = z.discriminatedUnion("mode", [
   QuickFormRoutineInputSchema,
 ]);
 
-export type RoutineCheckupRequestInput = z.infer<
+export type RoutineCheckupRequestInput = z.input<
+  typeof RoutineCheckupRequestSchema
+>;
+export type ParsedRoutineCheckupRequest = z.output<
   typeof RoutineCheckupRequestSchema
 >;
 
@@ -90,10 +95,31 @@ export const CheckupRecommendationItemSchema = z.object({
     .default([]),
 });
 
+export const RewrittenSplitExerciseSchema = z.object({
+  exerciseName: z.string().trim().min(1).max(80),
+  muscleGroup: z.string().trim().min(1).max(40),
+  sets: z.number().int().min(1).max(20),
+  reps: z.string().trim().min(1).max(20),
+  rirRpe: z.string().trim().min(1).max(24),
+});
+
+export const RewrittenSplitDaySchema = z.object({
+  dayLabel: z.string().trim().min(1).max(60),
+  exercises: z.array(RewrittenSplitExerciseSchema).min(1).max(10),
+});
+
+export const RewrittenSplitSchema = z.object({
+  rationale: z.string().trim().min(5).max(240),
+  days: z.array(RewrittenSplitDaySchema).min(1).max(7),
+});
+
+export type RewrittenSplit = z.infer<typeof RewrittenSplitSchema>;
+
 export const RoutineCheckupOutputSchema = z.object({
   headline: z.string().trim().min(8).max(180),
   weeklySetGuidance: z.string().trim().min(10).max(280),
   items: z.array(CheckupRecommendationItemSchema).min(2).max(9),
+  rewrittenSplit: RewrittenSplitSchema.nullable().optional(),
 });
 
 export type CheckupRecommendationItem = z.infer<

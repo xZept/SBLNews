@@ -16,29 +16,20 @@ export function SiteFooter() {
           aria-label="Footer navigation"
           className="flex flex-wrap items-center gap-x-4 gap-y-2"
         >
-          <Link href="/guide" className="hover:text-accent hover:underline">
-            Guide
+          <Link href="/" className="hover:text-accent hover:underline">
+            Checkup
+          </Link>
+          <Link href="/feed" className="hover:text-accent hover:underline">
+            Feed
           </Link>
           <Link href="/guidelines" className="hover:text-accent hover:underline">
             Training Playbook
           </Link>
-          <Link
-            href="/routine-checkup"
-            className="hover:text-accent hover:underline"
-          >
-            Routine Checkup
+          <Link href="/guide" className="hover:text-accent hover:underline">
+            Guide
           </Link>
           <Link href="/methodology" className="hover:text-accent hover:underline">
             Methodology
-          </Link>
-          <Link href="/status" className="hover:text-accent hover:underline">
-            System Status
-          </Link>
-          <Link
-            href="/architecture"
-            className="font-semibold text-ink hover:text-accent hover:underline"
-          >
-            For Recruiters / Architecture
           </Link>
         </nav>
       </div>

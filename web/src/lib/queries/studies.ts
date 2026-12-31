@@ -923,6 +923,10 @@ export async function fetchCreatorDetectionRecords(): Promise<
   return Array.from(byChannel.values());
 }
 
+export interface HybridSearchOptions {
+  precomputedEmbedding?: number[] | null;
+}
+
 /**
  * Executes hybrid keyword (tsvector) + semantic (pgvector) search via
  * the `search_studies_hybrid` PostgreSQL RPC, projecting summary columns only.
@@ -930,7 +934,8 @@ export async function fetchCreatorDetectionRecords(): Promise<
  * a 0-result fallback to unfiltered hybrid search reusing the same embedding.
  */
 export async function searchStudiesHybrid(
-  rawParams: Partial<CreatorVideoSearchInput>
+  rawParams: Partial<CreatorVideoSearchInput>,
+  options?: HybridSearchOptions
 ): Promise<HybridSearchResponse> {
   const parsed = CreatorVideoSearchSchema.safeParse(rawParams);
   if (!parsed.success) {
@@ -945,7 +950,12 @@ export async function searchStudiesHybrid(
   }
 
   const params = parsed.data;
-  const embedding = params.q ? await generateQueryEmbedding(params.q) : null;
+  const embedding =
+    options && "precomputedEmbedding" in options
+      ? (options.precomputedEmbedding ?? null)
+      : params.q
+        ? await generateQueryEmbedding(params.q)
+        : null;
   const queryEmbeddingParam = embedding ? `[${embedding.join(",")}]` : null;
 
   let detectedSource: "explicit" | "auto" | "none" = params.channelId
@@ -1035,13 +1045,17 @@ const CITATION_LABELS: readonly AiCitationLabel[] = [
  */
 export async function getAiCitationStudies(
   rawParams: Partial<CreatorVideoSearchInput>,
-  limit = 5
+  limit = 5,
+  options?: HybridSearchOptions
 ): Promise<AiCitationStudy[]> {
   const clampedLimit = Math.max(3, Math.min(5, Math.floor(limit)));
-  const { results } = await searchStudiesHybrid({
-    ...rawParams,
-    limit: clampedLimit,
-  });
+  const { results } = await searchStudiesHybrid(
+    {
+      ...rawParams,
+      limit: clampedLimit,
+    },
+    options
+  );
 
   if (results.length === 0) {
     return [];

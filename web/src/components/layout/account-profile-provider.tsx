@@ -3,11 +3,16 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { syncGuestBookmarksAction } from "@/lib/actions/bookmarks";
+import { syncGuestRoutinesAction } from "@/lib/actions/routines";
 import { updateThemePreferenceAction } from "@/lib/actions/profile";
 import {
   clearGuestBookmarks,
   readGuestBookmarks,
 } from "@/lib/guest-bookmarks";
+import {
+  readGuestRoutines,
+  removeGuestRoutinesByIds,
+} from "@/lib/routine-checkup/guest-routines";
 import { createClient } from "@/lib/supabase/client";
 import type {
   AccountProfile,
@@ -47,6 +52,8 @@ function unwrapProfile(
   };
 }
 
+export const CLOUD_ROUTINES_SYNCED_EVENT = "sbl:cloud-routines-synced";
+
 export function AccountProfileProvider({
   children,
 }: {
@@ -57,6 +64,8 @@ export function AccountProfileProvider({
   const [email, setEmail] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState<boolean>(true);
   const [theme, setTheme] = React.useState<ThemePreferenceType>("dark");
+  const routineSyncInFlightRef = React.useRef<boolean>(false);
+  const lastSyncedUserIdRef = React.useRef<string | null>(null);
 
   const refreshAccountProfile = React.useCallback(async () => {
     const supabase = createClient();
@@ -66,6 +75,7 @@ export function AccountProfileProvider({
     } = await supabase.auth.getUser();
 
     if (authError || !user) {
+      lastSyncedUserIdRef.current = null;
       setProfile(null);
       setEmail(null);
       setTheme("dark");
@@ -103,6 +113,67 @@ export function AccountProfileProvider({
             clearGuestBookmarks();
           }
         });
+      }
+
+      // Deduplicated, in-flight-locked auto-merge of guest routines on sign-in
+      const guestRoutines = readGuestRoutines();
+      if (
+        guestRoutines.length > 0 &&
+        !routineSyncInFlightRef.current &&
+        lastSyncedUserIdRef.current !== nextProfile.id
+      ) {
+        routineSyncInFlightRef.current = true;
+        lastSyncedUserIdRef.current = nextProfile.id;
+        void syncGuestRoutinesAction({
+          routines: guestRoutines.map((r) => ({
+            id: r.id,
+            title: r.title,
+            sourceMode: r.sourceMode,
+            rawText: r.rawText,
+            parsedDraft: r.parsedDraft,
+            v2Draft: r.v2Draft,
+            weeklyFrequency: r.weeklyFrequency,
+            experienceLevel: r.experienceLevel,
+            lastAudit: r.lastAudit
+              ? {
+                  auditKind: r.lastAudit.auditKind,
+                  readinessScore: r.lastAudit.readinessScore,
+                  volumeAnalytics: r.lastAudit.volumeAnalytics,
+                  auditOutput: r.lastAudit.auditOutput,
+                  citations: r.lastAudit.citations,
+                }
+              : null,
+          })),
+        })
+          .then((syncRes) => {
+            if (syncRes.ok) {
+              const idsToClear = [
+                ...syncRes.importedIds,
+                ...syncRes.skippedDuplicateIds,
+              ];
+              if (idsToClear.length > 0) {
+                removeGuestRoutinesByIds(idsToClear);
+              }
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(
+                  new CustomEvent(CLOUD_ROUTINES_SYNCED_EVENT, {
+                    detail: {
+                      importedCount: syncRes.importedIds.length,
+                      overflowCount: syncRes.overflowIds.length,
+                    },
+                  })
+                );
+              }
+            } else {
+              lastSyncedUserIdRef.current = null;
+            }
+          })
+          .catch(() => {
+            lastSyncedUserIdRef.current = null;
+          })
+          .finally(() => {
+            routineSyncInFlightRef.current = false;
+          });
       }
     }
 
@@ -216,6 +287,10 @@ export function AccountProfileProvider({
       {children}
     </AccountProfileContext.Provider>
   );
+}
+
+export function useOptionalAccountProfile(): AccountProfileContextValue | null {
+  return React.useContext(AccountProfileContext);
 }
 
 export function useAccountProfile(): AccountProfileContextValue {

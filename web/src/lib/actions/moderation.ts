@@ -210,6 +210,7 @@ export async function moderateStudyAction(
   }
 
   revalidatePath("/");
+  revalidatePath("/feed");
   revalidatePath("/search");
   revalidatePath(`/study/${studyId}`);
   revalidatePath("/admin/review");
@@ -360,6 +361,7 @@ export async function resolveConsensusDriftAction(
   }
 
   revalidatePath("/");
+  revalidatePath("/feed");
   revalidatePath("/guidelines");
   revalidatePath(`/study/${alert.trigger_study_id}`);
   revalidatePath("/admin/review");
@@ -777,6 +779,7 @@ export async function bulkModerateStudiesAction(
 
   if (succeededIds.length > 0) {
     revalidatePath("/");
+    revalidatePath("/feed");
     revalidatePath("/search");
     revalidatePath("/admin/review");
     for (const id of succeededIds) {
@@ -946,6 +949,7 @@ export async function createCuratedChannelAction(
   }
 
   revalidatePath("/");
+  revalidatePath("/feed");
   revalidatePath("/search");
   revalidatePath("/admin/review");
 
@@ -1013,6 +1017,7 @@ export async function updateCuratedChannelAction(
   }
 
   revalidatePath("/");
+  revalidatePath("/feed");
   revalidatePath("/search");
   revalidatePath("/admin/review");
 

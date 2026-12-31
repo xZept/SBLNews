@@ -40,7 +40,7 @@ export default async function ProfilePage() {
     <div className="mx-auto max-w-4xl space-y-8">
       <header className="space-y-1.5 border-b border-divider pb-4">
         <p className="font-pixel text-[11px] font-bold uppercase tracking-wider text-muted">
-          CHARACTER SHEET • PROFILE
+          ACCOUNT • PROFILE
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-pixel text-lg font-bold uppercase tracking-wider text-ink sm:text-xl">

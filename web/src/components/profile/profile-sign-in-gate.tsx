@@ -57,7 +57,7 @@ export function ProfileSignInGate() {
             </div>
             <div className="border-t-2 border-border/15 pt-3">
               <Link
-                href="/"
+                href="/feed"
                 className="font-mono text-xs font-semibold text-ink hover:underline"
               >
                 &larr; Back to Feed

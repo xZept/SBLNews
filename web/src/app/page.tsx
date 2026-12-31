@@ -1,32 +1,36 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { fetchCuratedChannels, getFeedStudiesPage } from "@/lib/queries/studies";
-import { FEED_PAGE_SIZE } from "@/lib/pagination";
-import { getLivingGuidelines } from "@/lib/queries/guidelines";
-import { getTopAuraUsers } from "@/lib/queries/social";
-import { FeedClient } from "@/components/feed/feed-client";
 import {
   FeedFilterProvider,
   type GuidelineFilterOption,
 } from "@/components/feed/feed-filter-context";
 import { FilterBar } from "@/components/feed/filter-bar";
+import { StudyCard } from "@/components/feed/study-card";
 import { BrandLogo } from "@/components/layout/brand-logo";
-import { TopUsersRail } from "@/components/social/top-users-rail";
-import { isSocialFeaturesEnabled } from "@/lib/features";
+import { RoutineCheckupClient } from "@/components/routine-checkup/routine-checkup-client";
+import { Badge } from "@/components/ui/badge";
+import { getLivingGuidelines } from "@/lib/queries/guidelines";
+import { fetchCuratedChannels, getFeedStudiesPage } from "@/lib/queries/studies";
 
 export const revalidate = 3600;
 
+export const metadata: Metadata = {
+  title:
+    "SBL News — Evidence-Based Routine Checkup & Science-Based Lifting Intel",
+  description:
+    "Audit your weekly workout split with direct-sets-only volume analytics, deterministic v2 split tweaks, and curated science-based lifting creator breakdowns.",
+};
+
 export default async function HomePage() {
-  const socialEnabled = isSocialFeaturesEnabled();
-  const [feedPage, channels, guidelines, topUsers] = await Promise.all([
+  const [feedPage, channels, guidelines] = await Promise.all([
     getFeedStudiesPage({
       sort: "new",
       timeRange: "all",
       page: 1,
-      pageSize: FEED_PAGE_SIZE,
+      pageSize: 5,
     }),
     fetchCuratedChannels(),
     getLivingGuidelines(),
-    socialEnabled ? getTopAuraUsers(10) : Promise.resolve([]),
   ]);
 
   const guidelineOptions: GuidelineFilterOption[] = guidelines.map((g) => ({
@@ -46,9 +50,9 @@ export default async function HomePage() {
       initialChannels={channels}
       initialGuidelines={guidelineOptions}
     >
-      <div className="space-y-8">
+      <div className="space-y-10">
         <section
-          aria-label="SBL News Research Lab"
+          aria-label="SBL News Routine Checkup and Search"
           className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] -mt-6 w-screen overflow-hidden bg-canvas"
         >
           <img
@@ -72,52 +76,97 @@ export default async function HomePage() {
               className="mt-3 font-pixel text-[11px] uppercase tracking-widest text-[#CBD5E1] sm:text-xs"
               style={{ textShadow: "2px 2px 0px #000000" }}
             >
-              DAILY RESISTANCE-TRAINING RESEARCH
+              EVIDENCE-BASED LIFTING • ROUTINE CHECKUP &amp; CREATOR INTEL
             </p>
             <div className="mx-auto mt-6 w-full max-w-3xl text-left">
               <FilterBar mode="search-only" />
             </div>
             <div className="mt-4">
               <Link
-                href="/routine-checkup"
+                href="/feed"
                 className="inline-flex items-center gap-2 rounded-sm border-2 border-border bg-surface/95 px-3.5 py-1.5 font-mono text-xs font-bold text-ink shadow-control transition-transform duration-75 hover:bg-accent hover:text-accent-ink active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
               >
-                <span>AUDIT MY WORKOUT SPLIT &rarr; ROUTINE CHECKUP</span>
+                <span>BROWSE CREATOR FEED &rarr;</span>
               </Link>
             </div>
           </div>
         </section>
 
-        <div className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] w-screen">
-          <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-12">
-            {socialEnabled ? (
-              <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[280px_minmax(0,1fr)]">
-                <TopUsersRail users={topUsers} />
-                <FeedClient
-                  initialStudies={feedPage.items}
-                  initialTotalCount={feedPage.totalCount}
-                  initialCurrentPage={feedPage.currentPage}
-                  initialTotalPages={feedPage.totalPages}
-                  channels={channels}
-                  guidelines={guidelineOptions}
-                  guidelineNameBySlug={guidelineNameBySlug}
-                />
-              </div>
-            ) : (
-              <div className="mx-auto max-w-4xl">
-                <FeedClient
-                  initialStudies={feedPage.items}
-                  initialTotalCount={feedPage.totalCount}
-                  initialCurrentPage={feedPage.currentPage}
-                  initialTotalPages={feedPage.totalPages}
-                  channels={channels}
-                  guidelines={guidelineOptions}
-                  guidelineNameBySlug={guidelineNameBySlug}
-                />
-              </div>
-            )}
+        <section
+          aria-labelledby="home-routine-checkup-heading"
+          className="mx-auto max-w-4xl space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider pb-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2
+                id="home-routine-checkup-heading"
+                className="font-pixel text-lg font-bold uppercase tracking-tight text-ink sm:text-xl"
+              >
+                ROUTINE CHECKUP
+              </h2>
+              <Badge variant="accent">ANALYTICS • V2 • KEEP/TWEAK/CUT</Badge>
+            </div>
+            <p className="font-mono text-xs text-muted">
+              Direct-sets-only volume analytics, v2 auto-tweaks &amp; Playbook audit
+            </p>
           </div>
-        </div>
+
+          <RoutineCheckupClient />
+        </section>
+
+        <section
+          aria-labelledby="latest-creator-breakdowns-heading"
+          className="mx-auto max-w-4xl space-y-4 border-t border-divider pt-8"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider pb-3">
+            <div>
+              <h2
+                id="latest-creator-breakdowns-heading"
+                className="font-pixel text-lg font-bold uppercase tracking-tight text-ink sm:text-xl"
+              >
+                LATEST CREATOR BREAKDOWNS
+              </h2>
+              <p className="mt-1 font-mono text-xs text-muted">
+                Newest curated science-based lifting takeaways ({feedPage.totalCount} total indexed)
+              </p>
+            </div>
+            <Link
+              href="/feed"
+              className="inline-flex items-center gap-1.5 rounded-sm border-2 border-accent-ink bg-accent px-3.5 py-2 font-pixel text-[11px] font-bold uppercase tracking-wider text-accent-ink shadow-control transition-transform duration-75 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+            >
+              <span>BROWSE ALL CREATOR VIDEOS &rarr;</span>
+            </Link>
+          </div>
+
+          {feedPage.items.length === 0 ? (
+            <div className="border-b border-divider py-8 text-center font-mono text-xs text-muted">
+              No published creator videos yet. Check back soon or explore{" "}
+              <Link href="/feed" className="text-accent underline">
+                /feed
+              </Link>
+              .
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {feedPage.items.map((study) => (
+                <StudyCard
+                  key={study.id}
+                  study={study}
+                  guidelineNameBySlug={guidelineNameBySlug}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="flex justify-center pt-2">
+            <Link
+              href="/feed"
+              className="inline-flex items-center gap-2 rounded-sm border-2 border-border bg-surface px-4 py-2 font-pixel text-xs font-bold uppercase tracking-wider text-ink shadow-control transition-transform duration-75 hover:bg-accent hover:text-accent-ink active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+            >
+              <span>BROWSE ALL CREATOR VIDEOS &rarr;</span>
+            </Link>
+          </div>
+        </section>
       </div>
     </FeedFilterProvider>
   );

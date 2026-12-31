@@ -298,6 +298,7 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     expect(html).toContain("<span>ASK AI</span>");
 
     expect(html).not.toContain('aria-label="Feed filters"');
+    expect(html).not.toContain("CREATOR FEED");
     expect(html).not.toContain("QUEST BOARD");
     expect(html).not.toContain("Research Anchored");
     expect(html).not.toContain("Experience Level");
@@ -308,7 +309,8 @@ describe("FilterBar display modes & FeedFilterProvider context fallback", () => 
     const html = renderFilterBar({ mode: "filters-only", totalCount: 7 });
 
     expect(html).toContain('aria-label="Feed filters"');
-    expect(html).toContain("QUEST BOARD");
+    expect(html).toContain("CREATOR FEED");
+    expect(html).not.toContain("QUEST BOARD");
     expect(html).toContain("7 videos");
     expect(html).toContain('id="feed-sort"');
     expect(html).toContain('id="feed-time-range"');

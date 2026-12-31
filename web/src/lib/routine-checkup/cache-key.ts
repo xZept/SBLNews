@@ -16,12 +16,16 @@ export async function normalizeRoutineCheckupCacheKey(
   normalizedQuery: string;
   filterSignature: string;
 }> {
+  const rewriteFlag = input.includeRewrite ? 1 : 0;
+  const rewriteSignature = rewriteFlag === 1 ? "|rewrite=1" : "";
+
   if (input.mode === "quick-form") {
     const notesNorm = (input.notes ?? "")
       .trim()
       .replace(/\s+/g, " ")
       .toLowerCase();
-    const canonical = `quick-form|goal=${input.goal}|days=${input.daysPerWeek}|muscle=${input.priorityMuscle}|exp=${input.experienceLevel}|notes=${notesNorm}`;
+    const exp = input.experienceLevel ?? "intermediate";
+    const canonical = `quick-form|goal=${input.goal}|days=${input.daysPerWeek}|muscle=${input.priorityMuscle}|exp=${exp}|notes=${notesNorm}|rewrite=${rewriteFlag}`;
     const cacheKey = await sha256Hex(`routine-checkup::${canonical}`);
     return {
       cacheKey,
@@ -29,20 +33,22 @@ export async function normalizeRoutineCheckupCacheKey(
         0,
         280
       ),
-      filterSignature: "scope=routine_checkup|mode=quick-form",
+      filterSignature: `scope=routine_checkup|mode=quick-form${rewriteSignature}`,
     };
   }
 
   const normalizedText = normalizePastedRoutine(input.routineText)
     .replace(/\s+/g, " ")
     .toLowerCase();
-  const cacheKey = await sha256Hex(`routine-checkup::paste::${normalizedText}`);
+  const cacheKey = await sha256Hex(
+    `routine-checkup::paste::rewrite=${rewriteFlag}::${normalizedText}`
+  );
   return {
     cacheKey,
     normalizedQuery: `routine checkup ${normalizedText.slice(0, 240)}`.slice(
       0,
       280
     ),
-    filterSignature: "scope=routine_checkup|mode=paste",
+    filterSignature: `scope=routine_checkup|mode=paste${rewriteSignature}`,
   };
 }

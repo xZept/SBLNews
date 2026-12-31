@@ -474,17 +474,26 @@ describe("Server pagination wiring contracts", () => {
     expect(src).toContain("totalPages={totalPages}");
   });
 
-  it("wires getFeedStudiesPage and totalCount in HomePage while keeping ISR", () => {
-    const src = readFileSync(
+  it("wires getFeedStudiesPage and totalCount in FeedPage and HomePage while keeping ISR", () => {
+    const feedSrc = readFileSync(
+      path.resolve(process.cwd(), "src/app/feed/page.tsx"),
+      "utf8"
+    );
+
+    expect(feedSrc).toContain("export const revalidate = 3600;");
+    expect(feedSrc).toContain("getFeedStudiesPage");
+    expect(feedSrc).toContain("initialTotalCount={feedPage.totalCount}");
+    expect(feedSrc).toContain("initialTotalPages={feedPage.totalPages}");
+    expect(feedSrc).not.toContain("initialTotalCount={studies.length}");
+
+    const homeSrc = readFileSync(
       path.resolve(process.cwd(), "src/app/page.tsx"),
       "utf8"
     );
 
-    expect(src).toContain("export const revalidate = 3600;");
-    expect(src).toContain("getFeedStudiesPage");
-    expect(src).toContain("initialTotalCount={feedPage.totalCount}");
-    expect(src).toContain("initialTotalPages={feedPage.totalPages}");
-    expect(src).not.toContain("initialTotalCount={studies.length}");
+    expect(homeSrc).toContain("export const revalidate = 3600;");
+    expect(homeSrc).toContain("getFeedStudiesPage");
+    expect(homeSrc).not.toContain("initialTotalCount={studies.length}");
   });
 });
 

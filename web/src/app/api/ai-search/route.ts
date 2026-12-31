@@ -23,6 +23,11 @@ import {
   refundAiQuota,
 } from "@/lib/ai-search/quota-and-cache";
 import type { AiQuotaStatus } from "@/lib/queries/projections";
+import {
+  attachRelevantTimestamps,
+  matchVideoTranscriptChunks,
+} from "@/lib/queries/chunks";
+import { generateQueryEmbedding } from "@/lib/queries/embeddings";
 import { getAiCitationStudies } from "@/lib/queries/studies";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { AiSearchRequestSchema } from "@/lib/validations/ai-search";
@@ -254,8 +259,11 @@ export async function POST(request: Request) {
     );
   };
 
-  // 3. Deterministic hybrid retrieval (refund quota if 0 studies match)
-  const citedStudies = await getAiCitationStudies(parsed.data, 5);
+  // 3. Deterministic hybrid retrieval with single embedding call (refund quota if 0 studies match)
+  const queryEmbedding = await generateQueryEmbedding(parsed.data.q);
+  const citedStudies = await getAiCitationStudies(parsed.data, 5, {
+    precomputedEmbedding: queryEmbedding,
+  });
   if (citedStudies.length === 0) {
     const refundedQuota = await refundCurrentQuota();
     return NextResponse.json({
@@ -268,7 +276,25 @@ export async function POST(request: Request) {
     });
   }
 
-  const builtContext = buildAiStudyContext(citedStudies);
+  // Scope chunk RAG strictly to retrieved citedStudies IDs; never expose chunk_text to clients.
+  const matchedChunks = await matchVideoTranscriptChunks(serviceSupabase, {
+    queryText: parsed.data.q,
+    queryEmbedding,
+    studyIds: citedStudies.map((study) => study.id),
+    hub: parsed.data.hub ?? null,
+    channelId: parsed.data.channelId ?? null,
+    trainedOnly: parsed.data.trainedOnly ?? null,
+    matchLimit: 6,
+  });
+
+  const studiesWithTimestamps = attachRelevantTimestamps(
+    citedStudies,
+    matchedChunks
+  );
+  const builtContext = buildAiStudyContext(
+    studiesWithTimestamps,
+    matchedChunks
+  );
 
   // 4. 3-tier streaming failover (refund quota & skip cache if all tiers fail)
   let tierStream: TierStreamResult;

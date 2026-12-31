@@ -352,7 +352,7 @@ export function ProfileActivityLists({
           {mode === "private" && (
             <div className="mt-4">
               <Button asChild variant="primary" size="sm">
-                <Link href="/">Browse Research Feed</Link>
+                <Link href="/feed">Browse Research Feed</Link>
               </Button>
             </div>
           )}
@@ -519,7 +519,7 @@ export function ProfileActivityLists({
           </p>
           <div className="mt-4">
             <Button asChild variant="primary" size="sm">
-              <Link href="/">Browse Feed</Link>
+              <Link href="/feed">Browse Feed</Link>
             </Button>
           </div>
         </div>

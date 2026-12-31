@@ -446,7 +446,7 @@ describe("ProfileSocialContext visibility gating & missing-study chat placeholde
   });
 });
 
-describe("Constitution Principle V 8-route boundary guard", () => {
+describe("Constitution Principle V 13-route boundary guard", () => {
   function collectPageRoutes(dir: string, prefix = ""): string[] {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     const routes: string[] = [];
@@ -463,7 +463,7 @@ describe("Constitution Principle V 8-route boundary guard", () => {
     return routes;
   }
 
-  it("keeps strictly Constitution v2.4.0 approved app routes with zero unapproved social routes", () => {
+  it("keeps strictly Constitution v2.5.0 approved app routes with zero unapproved social routes", () => {
     const appDir = path.resolve(__dirname, "../src/app");
     const routes = collectPageRoutes(appDir).sort();
 
@@ -471,6 +471,7 @@ describe("Constitution Principle V 8-route boundary guard", () => {
       "/",
       "/admin/review",
       "/architecture",
+      "/feed",
       "/guide",
       "/guidelines",
       "/methodology",
@@ -481,7 +482,7 @@ describe("Constitution Principle V 8-route boundary guard", () => {
       "/status",
       "/study/[id]",
     ]);
-    expect(routes).toHaveLength(12);
+    expect(routes).toHaveLength(13);
   });
 });
 

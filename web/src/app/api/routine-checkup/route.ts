@@ -29,12 +29,61 @@ import {
 } from "@/lib/routine-checkup/prompt-builder";
 import {
   RoutineCheckupRequestSchema,
+  type RoutineCheckupOutput,
   assessWorkoutTextSafety,
   parseRoutineCheckupJson,
 } from "@/lib/routine-checkup/schema";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+const MAX_SERIALIZED_AUDIT_CHARS = 7890;
+
+function boundRoutineCheckupOutput(
+  output: RoutineCheckupOutput,
+  includeRewrite: boolean
+): RoutineCheckupOutput {
+  if (!includeRewrite) {
+    if (output.rewrittenSplit !== undefined && output.rewrittenSplit !== null) {
+      return { ...output, rewrittenSplit: null };
+    }
+    return output;
+  }
+
+  let current: RoutineCheckupOutput = output;
+  if (JSON.stringify(current).length <= MAX_SERIALIZED_AUDIT_CHARS) {
+    return current;
+  }
+
+  // Progressively trim rewrittenSplit days/exercises if oversized so serialized JSON stays < 7,900 chars
+  if (current.rewrittenSplit) {
+    const trimmedDays = current.rewrittenSplit.days.slice(0, 7).map((day) => ({
+      dayLabel: day.dayLabel.slice(0, 40),
+      exercises: day.exercises.slice(0, 8).map((ex) => ({
+        ...ex,
+        exerciseName: ex.exerciseName.slice(0, 50),
+        muscleGroup: ex.muscleGroup.slice(0, 30),
+        reps: ex.reps.slice(0, 16),
+        rirRpe: ex.rirRpe.slice(0, 20),
+      })),
+    }));
+    current = {
+      ...current,
+      rewrittenSplit: {
+        rationale: current.rewrittenSplit.rationale.slice(0, 180),
+        days: trimmedDays,
+      },
+    };
+    if (JSON.stringify(current).length <= MAX_SERIALIZED_AUDIT_CHARS) {
+      return current;
+    }
+
+    // Drop rewrittenSplit as final safety valve if base items already fill budget
+    current = { ...current, rewrittenSplit: null };
+  }
+
+  return current;
+}
 
 function hasSupabaseEnv(): boolean {
   return Boolean(
@@ -263,8 +312,12 @@ export async function POST(request: Request) {
       });
       tierUsed = result.tierUsed;
       const rawText = await collectStreamText(result.stream);
-      validatedOutput = parseRoutineCheckupJson(rawText);
-      if (validatedOutput) {
+      const parsedOutput = parseRoutineCheckupJson(rawText);
+      if (parsedOutput) {
+        validatedOutput = boundRoutineCheckupOutput(
+          parsedOutput,
+          Boolean(parsed.data.includeRewrite)
+        );
         break;
       }
     } catch (err) {

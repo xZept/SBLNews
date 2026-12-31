@@ -153,11 +153,11 @@ export default async function StudyDetailPage({
       {currentUserId && <StudyViewTracker studyId={study.id} />}
       <div>
         <Link
-          href="/"
+          href="/feed"
           className="inline-flex items-center gap-1.5 rounded-sm border-[1.5px] border-border bg-surface px-3 py-1 font-mono text-xs font-semibold text-ink shadow-control transition-transform duration-75 hover:bg-accent hover:text-accent-ink active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to Research Feed</span>
+          <span>Back to Creator Feed</span>
         </Link>
       </div>
 

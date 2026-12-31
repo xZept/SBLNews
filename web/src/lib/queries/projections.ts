@@ -465,6 +465,21 @@ export type AiCitationLabel = "S1" | "S2" | "S3" | "S4" | "S5";
 
 export type AiTierName = "groq" | "openrouter" | "gemini";
 
+/**
+ * Server-only transcript chunk match returned by `match_video_transcript_chunks`.
+ * Never expose `chunk_text` in client payloads, API responses, SSE, or caches.
+ */
+export interface TranscriptChunkMatch {
+  chunk_id: string;
+  study_id: string;
+  youtube_video_id: string;
+  chunk_index: number;
+  start_seconds: number;
+  end_seconds: number;
+  chunk_text: string;
+  hybrid_score: number;
+}
+
 export interface AiCitationStudy {
   citation_label: AiCitationLabel;
   id: string;
@@ -482,6 +497,7 @@ export interface AiCitationStudy {
   limitations: string[];
   research_anchors: ResearchAnchor[];
   is_trained_population: boolean;
+  relevant_timestamps?: number[];
 }
 
 export interface AiQuotaStatus {

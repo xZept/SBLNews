@@ -51,7 +51,7 @@ describe("GuidePage rendering", () => {
         title: "Feed &amp; Gym-Floor vs. Nerd Mode",
         snippet:
           "Browse daily breakdowns of long-form, evidence-based fitness videos (no Shorts) organized into clean cards.",
-        href: "/",
+        href: "/feed",
         label: "Open Feed",
       },
       {
@@ -75,7 +75,7 @@ describe("GuidePage rendering", () => {
         title: "Routine Checkup",
         snippet:
           "Enter or paste your current weekly workout split to check your volume, frequency, and exercise balance",
-        href: "/routine-checkup",
+        href: "/",
         label: "Run Checkup",
       },
       {
@@ -83,7 +83,7 @@ describe("GuidePage rendering", () => {
         title: "Video Breakdowns &amp; Timestamped Proof",
         snippet:
           "Opening any breakdown card from the feed reveals structured takeaways, scope caveats, linked study references",
-        href: "/",
+        href: "/feed",
         label: "Browse Breakdowns",
       },
       {
@@ -91,8 +91,8 @@ describe("GuidePage rendering", () => {
         title: "Saved Library &amp; Sync",
         snippet:
           "Bookmark useful video breakdowns so you can revisit them quickly later",
-        href: "/profile?tab=saved",
-        label: "Open Saved",
+        href: "/profile",
+        label: "Open Profile",
       },
     ];
 
@@ -130,13 +130,13 @@ describe("GuidePage rendering", () => {
     }
   });
 
-  it("cross-links to /methodology and /architecture", () => {
+  it("cross-links to /methodology while unlisting /architecture", () => {
     const html = renderToStaticMarkup(React.createElement(GuidePage));
 
     expect(html).toContain('href="/methodology"');
     expect(html).toContain("Methodology &amp; Standards");
-    expect(html).toContain('href="/architecture"');
-    expect(html).toContain("Architecture &amp; Stack");
+    expect(html).not.toContain('href="/architecture"');
+    expect(html).not.toContain("Architecture &amp; Stack");
   });
 
   it("renders the #disclaimer section with sticky-header scroll margin offsets", () => {
@@ -205,7 +205,7 @@ describe("GuidePage rendering", () => {
 });
 
 describe("SiteFooter rendering", () => {
-  it("includes all expected routes in footer navigation", () => {
+  it("includes expected routes in footer navigation while unlisting /status and /architecture", () => {
     const html = renderToStaticMarkup(React.createElement(SiteFooter));
     const navMatch = html.match(
       /<nav[^>]*aria-label="Footer navigation"[^>]*>([\s\S]*?)<\/nav>/
@@ -214,13 +214,16 @@ describe("SiteFooter rendering", () => {
     expect(navMatch).not.toBeNull();
     const navHtml = navMatch![1];
 
+    expect(navHtml).toContain('href="/"');
+    expect(navHtml).toContain(">Checkup<");
+    expect(navHtml).toContain('href="/feed"');
+    expect(navHtml).toContain(">Feed<");
+    expect(navHtml).toContain('href="/guidelines"');
     expect(navHtml).toContain('href="/guide"');
     expect(navHtml).toContain(">Guide<");
-    expect(navHtml).toContain('href="/guidelines"');
-    expect(navHtml).toContain('href="/routine-checkup"');
     expect(navHtml).toContain('href="/methodology"');
-    expect(navHtml).toContain('href="/status"');
-    expect(navHtml).toContain('href="/architecture"');
+    expect(navHtml).not.toContain('href="/status"');
+    expect(navHtml).not.toContain('href="/architecture"');
   });
 
   it("renders the global non-affiliation notice linking to /guide#disclaimer", () => {

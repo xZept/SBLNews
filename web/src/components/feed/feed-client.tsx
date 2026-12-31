@@ -446,7 +446,7 @@ export function FeedClient({
             <BrandLogo size="md" />
           </div>
           <p className="font-pixel text-[11px] font-bold uppercase tracking-wider text-muted">
-            QUEST LOG EMPTY
+            NO VIDEOS FOUND
           </p>
           <h2 className="mt-2 font-display text-lg font-bold text-ink">
             No matching creator videos found

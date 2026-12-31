@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bookmark, MessageSquare } from "@/components/ui/pixel-icons";
+import { MessageSquare } from "@/components/ui/pixel-icons";
 import { createClient } from "@/lib/supabase/client";
 import { AccountBubble } from "@/components/layout/account-bubble";
 import { useAccountProfile } from "@/components/layout/account-profile-provider";
@@ -16,12 +16,22 @@ import { isSocialFeaturesEnabled } from "@/lib/features";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
-  { href: "/", label: "Feed" },
+  { href: "/", label: "Checkup" },
+  { href: "/feed", label: "Feed" },
   { href: "/guidelines", label: APP_COPY.playbookNavLabel },
-  { href: "/routine-checkup", label: "Checkup" },
-  { href: "/profile?tab=saved", matchPath: "/profile", label: APP_COPY.savedNavLabel, icon: "bookmark" as const },
   { href: "/guide", label: "Guide" },
 ] as const;
+
+function isNavLinkActive(href: string, pathname: string | null): boolean {
+  if (!pathname) return false;
+  if (href === "/") {
+    return pathname === "/" || pathname.startsWith("/routine-checkup");
+  }
+  if (href === "/feed") {
+    return pathname.startsWith("/feed") || pathname.startsWith("/study");
+  }
+  return pathname.startsWith(href);
+}
 
 export async function fetchIsAdmin(
   supabase: ReturnType<typeof createClient>,
@@ -75,11 +85,7 @@ export function TopNav() {
             className="hidden items-center gap-1 md:flex"
           >
             {NAV_LINKS.map((link) => {
-              const target = "matchPath" in link ? link.matchPath : link.href;
-              const isActive =
-                target === "/"
-                  ? pathname === "/"
-                  : pathname?.startsWith(target);
+              const isActive = isNavLinkActive(link.href, pathname);
               return (
                 <Link
                   key={link.href}
@@ -91,9 +97,6 @@ export function TopNav() {
                       : "border-transparent text-muted hover:border-divider hover:bg-surface hover:text-ink"
                   )}
                 >
-                  {"icon" in link && link.icon === "bookmark" && (
-                    <Bookmark className="h-3 w-3 shrink-0" />
-                  )}
                   <span>{link.label}</span>
                 </Link>
               );
@@ -162,11 +165,7 @@ export function TopNav() {
       >
         <div className="flex items-center gap-1">
           {NAV_LINKS.map((link) => {
-            const target = "matchPath" in link ? link.matchPath : link.href;
-            const isActive =
-              target === "/"
-                ? pathname === "/"
-                : pathname?.startsWith(target);
+            const isActive = isNavLinkActive(link.href, pathname);
             return (
               <Link
                 key={link.href}
@@ -178,9 +177,6 @@ export function TopNav() {
                     : "border-transparent bg-surface text-muted hover:text-ink"
                 )}
               >
-                {"icon" in link && link.icon === "bookmark" && (
-                  <Bookmark className="h-3 w-3 shrink-0" />
-                )}
                 <span>{link.label}</span>
               </Link>
             );
