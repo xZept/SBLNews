@@ -59,9 +59,10 @@ function resolveRateLimitSalt(): string {
   if (explicit && explicit.length >= 8) {
     return explicit;
   }
-  const fallbackSecret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (fallbackSecret) {
-    return `sblnews-anon-salt::${fallbackSecret.slice(0, 24)}`;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "AI_RATE_LIMIT_SALT must be configured (minimum 8 characters) in production."
+    );
   }
   return "sblnews-dev-anon-rate-limit-salt";
 }

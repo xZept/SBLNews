@@ -1,3 +1,4 @@
+import { normalizePastedRoutine } from "@/lib/routine-checkup/normalizer";
 import type { RoutineCheckupRequestInput } from "@/lib/routine-checkup/schema";
 
 async function sha256Hex(input: string): Promise<string> {
@@ -32,8 +33,7 @@ export async function normalizeRoutineCheckupCacheKey(
     };
   }
 
-  const normalizedText = input.routineText
-    .trim()
+  const normalizedText = normalizePastedRoutine(input.routineText)
     .replace(/\s+/g, " ")
     .toLowerCase();
   const cacheKey = await sha256Hex(`routine-checkup::paste::${normalizedText}`);

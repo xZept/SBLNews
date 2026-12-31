@@ -10,6 +10,7 @@ web/out/
 web/build/
 web/dist/
 web/.vercel
+*.tsbuildinfo
 
 # Python / Pipeline
 __pycache__/

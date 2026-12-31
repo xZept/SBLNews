@@ -8,8 +8,8 @@ Lifters trying to follow exercise science face two daily problems: hours of nuan
 
 ## Key User-Facing Capabilities
 
-- **Gym-Floor Mode vs. Nerd Mode** – Defaults to fast, scannable plain-English takeaways, 3-bullet action lists, and readable confidence labels (`Strong Evidence`, `Moderate Evidence`, `Early Evidence`, `Emerging`). Flip to **Nerd Mode** in the top nav to expose GRADE A–D ratings, detailed claims, peer-reviewed DOI/PubMed anchors, and methodological limitations.
-- **Routine Checkup (`/routine-checkup`)** – Paste any weekly workout split or load a sample routine to receive a structured audit (**Strengths**, **Gaps & Risks**, **Evidence-Backed Tweaks**, and **Cited Creator Videos & Playbook Anchors**). Non-workout text and prompt injections are deterministically refused before hitting any LLM quota.
+- **Gym-Floor Mode vs. Nerd Mode** – Defaults to fast, scannable plain-English takeaways, 3-bullet action lists, and readable confidence labels (`Strong Proof`, `Mixed Evidence`, `Early Debate`). Flip to **Nerd Mode** in the top nav to expose GRADE A–D ratings, detailed claims, peer-reviewed DOI/PubMed anchors, and methodological limitations.
+- **Routine Checkup (`/routine-checkup`)** – Paste any weekly workout split or load a sample routine to receive a structured audit (**KEEP**, **TWEAK**, and **CUT** recommendation cards, weekly set guidance, and cited creator videos & Playbook anchors). Non-workout text and prompt injections are deterministically refused before hitting any LLM quota.
 - **Zero-Friction Ask AI & Starter Chips (`/`, `/search`)** – Signed-out visitors can immediately click 4 curated **"Try Ask AI"** starter chips (served instantaneously from shared PostgreSQL cache) or ask up to **3 free live AI questions per 24 hours** before an optional Google sign-in prompt—no empty-room sign-in walls.
 - **Timestamped Proof & Inline Jump Links (`/study/[id]?t=`)** – AI synthesis citations and video breakdown claims link directly to the relevant moment in the embedded YouTube player.
 - **Creator Consensus Meter (`/guidelines`, `/study/[id]`)** – Every Training Playbook variable shows a segmented agreement bar across distinct curated creators (`X of Y creators agree`) with linked breakdown quotes, falling back honestly to *"Limited consensus data yet"* when fewer than 2 creators cover a topic.
@@ -28,7 +28,7 @@ SBL News was engineered using **Spec-Driven Development (Spec Kit + Antigravity)
 | **Schema Validation** | Strict **Zod** schemas on all Next.js Route Handlers and Server Actions; strict **Pydantic v2** models on all Python Gemini extractions and ingestion transforms. |
 | **Defense-in-Depth RLS** | Every PostgreSQL table enforces Row-Level Security with explicit column projections (zero `SELECT *`). Raw transcripts (`video_transcripts`), hashed-IP rate limits (`anon_ai_rate_limits`), and AI telemetry (`ai_request_telemetry`) are locked strictly to `service_role`. Public `/status` and Creator Consensus use audited, field-allowlisted `SECURITY DEFINER` aggregate RPCs. |
 | **3-Tier AI Failover** | `/api/ai-search` and `/api/routine-checkup` check normalized SHA-256 cache keys first, then fail over automatically across **Groq → OpenRouter `:free` → Gemini**, with atomic quota refunds on upstream failure or malformed output. |
-| **Privacy-First Anon Quotas** | Anonymous burst (`2/min`) and rolling daily (`3/24h`) limits use **salted SHA-256 IP hashes** inside PostgreSQL—zero raw IP addresses stored, zero Redis infrastructure required. |
+| **Privacy-First Anon Quotas** | Anonymous burst (`15/min`) and rolling daily (`3/24h`) limits use **salted SHA-256 IP hashes** inside PostgreSQL—zero raw IP addresses stored, zero Redis infrastructure required. |
 | **HITL Editorial Governance** | Automated ingestion pipelines can propose **Consensus Drift Alerts** and Playbook diffs, but can never directly mutate `/guidelines` without human admin approval in `/admin/review`. |
 | **Design-System Contract** | Automated Vitest static checks enforce Neo-Brutalist Sky Blue tokens, `< 2 KB` inline `crispEdges` pixel SVGs (zero `lucide-react` runtime overhead), ISR preservation on `/`, `/guidelines`, and `/status`, and exact approved route boundaries. |
 
@@ -84,9 +84,9 @@ npm run dev
 | `GROQ_API_KEY` | Recommended | — | Tier 1 fast inference provider for Ask AI & Routine Checkup |
 | `OPENROUTER_API_KEY` | Recommended | — | Tier 2 `:free` failover provider |
 | `GEMINI_API_KEY` | Yes | — | Tier 3 failover + `gemini-embedding-001` query embeddings |
-| `AI_RATE_LIMIT_SALT` | Yes (prod) | Dev fallback | Secret salt for SHA-256 hashing of anonymous client IPs (never store raw IPs) |
+| `AI_RATE_LIMIT_SALT` | Yes (prod) | Required in prod | Secret salt for SHA-256 hashing of anonymous client IPs (never store raw IPs) |
 | `AI_ANON_DAILY_LIMIT` | Optional | `3` | Rolling 24-hour live AI call limit per hashed IP |
-| `AI_ANON_BURST_PER_MIN` | Optional | `2` | Per-minute burst cap per hashed IP (checked before cache lookup) |
+| `AI_ANON_BURST_PER_MIN` | Optional | `15` (clamped `3–120`) | Per-minute burst cap per hashed IP (checked before cache lookup) |
 | `NEXT_PUBLIC_ENABLE_SOCIAL_FEATURES` | Optional | `false` | Set `"true"` only when ready to unhide Friends, DMs, Leaderboard, and Aura UI |
 
 ### 2. Warm the Starter AI Cache (Post-Deploy Step)
@@ -95,7 +95,7 @@ Run once after deploying migrations so all 4 homepage **"Try Ask AI"** starter c
 
 ```bash
 cd web
-npx tsx scripts/warm_ai_cache.ts
+npx tsx --env-file=.env.local scripts/warm_ai_cache.ts
 ```
 
 ### 3. Python Pipeline Setup (`pipeline/`)

@@ -4,7 +4,14 @@ import {
 } from "@/lib/ai-search/context-builder";
 import type { AiCitationStudy } from "@/lib/queries/projections";
 import type { GuidelineWithAnchors } from "@/lib/queries/guidelines";
-import type { RoutineCheckupRequestInput } from "@/lib/routine-checkup/schema";
+import { normalizePastedRoutine } from "@/lib/routine-checkup/normalizer";
+import {
+  EXPERIENCE_LEVEL_LABELS,
+  PRIORITY_MUSCLE_LABELS,
+  ROUTINE_GOAL_LABELS,
+  formatDaysPerWeekLabel,
+  type RoutineCheckupRequestInput,
+} from "@/lib/routine-checkup/schema";
 
 export const ROUTINE_CHECKUP_SYSTEM_PROMPT = `You are SBL News's evidence-based lifting Routine Checkup coach.
 
@@ -33,9 +40,21 @@ export function buildRoutineRetrievalQuery(
   input: RoutineCheckupRequestInput
 ): string {
   if (input.mode === "quick-form") {
-    return `${input.goal} ${input.daysPerWeek} days per week split weekly sets ${input.priorityMuscle} hypertrophy frequency volume`;
+    const goalLabel = ROUTINE_GOAL_LABELS[input.goal];
+    const frequencyPhrase =
+      input.daysPerWeek === 1
+        ? "1 day per week maintenance"
+        : `${input.daysPerWeek} days per week split`;
+    const musclePhrase =
+      input.priorityMuscle === "arms"
+        ? "arms biceps triceps forearms"
+        : input.priorityMuscle;
+    return `${goalLabel} ${frequencyPhrase} weekly sets ${musclePhrase} hypertrophy frequency volume`;
   }
-  return input.routineText.replace(/\s+/g, " ").trim().slice(0, 260);
+  return normalizePastedRoutine(input.routineText)
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 260);
 }
 
 export function formatUserRoutineBlock(
@@ -44,10 +63,10 @@ export function formatUserRoutineBlock(
   if (input.mode === "quick-form") {
     return [
       "<user_routine>",
-      `Goal: ${input.goal}`,
-      `Training Days Per Week: ${input.daysPerWeek}`,
-      `Priority Muscle Group: ${input.priorityMuscle}`,
-      `Experience Level: ${input.experienceLevel}`,
+      `Goal: ${ROUTINE_GOAL_LABELS[input.goal]}`,
+      `Training Days Per Week: ${formatDaysPerWeekLabel(input.daysPerWeek)}`,
+      `Priority Muscle Group: ${PRIORITY_MUSCLE_LABELS[input.priorityMuscle]}`,
+      `Experience Level: ${EXPERIENCE_LEVEL_LABELS[input.experienceLevel]}`,
       input.notes ? `Notes: ${input.notes}` : null,
       "</user_routine>",
     ]
@@ -55,7 +74,7 @@ export function formatUserRoutineBlock(
       .join("\n");
   }
 
-  return `<user_routine>\n${input.routineText.trim().slice(0, 1400)}\n</user_routine>`;
+  return `<user_routine>\n${normalizePastedRoutine(input.routineText).slice(0, 1400)}\n</user_routine>`;
 }
 
 const CORE_CHECKUP_SLUGS = new Set([

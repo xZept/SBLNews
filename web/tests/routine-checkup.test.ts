@@ -1,6 +1,11 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizePastedRoutine } from "../src/lib/routine-checkup/normalizer";
+import {
+  buildRoutineRetrievalQuery,
+  formatUserRoutineBlock,
+} from "../src/lib/routine-checkup/prompt-builder";
 import {
   RoutineCheckupRequestSchema,
   assessWorkoutTextSafety,
@@ -86,7 +91,7 @@ describe("Routine Checkup validation, safety & JSON parsing (Bundle 3)", () => {
     expect(
       RoutineCheckupRequestSchema.safeParse({
         mode: "quick-form",
-        goal: "hypertrophy",
+        goal: "balanced-hypertrophy",
         daysPerWeek: 4,
         priorityMuscle: "chest",
       }).success
@@ -95,7 +100,7 @@ describe("Routine Checkup validation, safety & JSON parsing (Bundle 3)", () => {
     expect(
       RoutineCheckupRequestSchema.safeParse({
         mode: "quick-form",
-        goal: "hypertrophy",
+        goal: "balanced-hypertrophy",
         daysPerWeek: 9,
         priorityMuscle: "chest",
       }).success
@@ -169,10 +174,195 @@ describe("Routine Checkup validation, safety & JSON parsing (Bundle 3)", () => {
     expect(k1.cacheKey).toBe(k2.cacheKey);
   });
 
-  it("renders RoutineCheckupClient with both input tabs and RUN CHECKUP CTA", () => {
+  it("accepts all refreshed hypertrophy goals, 1..7 days, legs, arms, and experience levels; rejects legacy goals and out-of-range days", () => {
+    for (const goal of [
+      "maximalist-hypertrophy",
+      "balanced-hypertrophy",
+      "minimalist-hypertrophy",
+    ] as const) {
+      for (const daysPerWeek of [1, 2, 3, 4, 5, 6, 7]) {
+        expect(
+          RoutineCheckupRequestSchema.safeParse({
+            mode: "quick-form",
+            goal,
+            daysPerWeek,
+            priorityMuscle: "legs",
+            experienceLevel: "beginner",
+          }).success
+        ).toBe(true);
+        expect(
+          RoutineCheckupRequestSchema.safeParse({
+            mode: "quick-form",
+            goal,
+            daysPerWeek,
+            priorityMuscle: "arms",
+            experienceLevel: "intermediate",
+          }).success
+        ).toBe(true);
+      }
+    }
+
+    for (const legacyGoal of [
+      "hypertrophy",
+      "strength",
+      "recomp",
+      "time-efficient",
+    ]) {
+      expect(
+        RoutineCheckupRequestSchema.safeParse({
+          mode: "quick-form",
+          goal: legacyGoal,
+          daysPerWeek: 4,
+          priorityMuscle: "chest",
+        }).success
+      ).toBe(false);
+    }
+
+    for (const badDays of [0, 8, 9]) {
+      expect(
+        RoutineCheckupRequestSchema.safeParse({
+          mode: "quick-form",
+          goal: "balanced-hypertrophy",
+          daysPerWeek: badDays,
+          priorityMuscle: "chest",
+        }).success
+      ).toBe(false);
+    }
+  });
+
+  it("normalizes messy pasted routines deterministically while preserving workout data", () => {
+    const messy = [
+      "\uFEFF   \t  Upper / Lower   Split\t\t  ",
+      "==================",
+      "",
+      "",
+      "",
+      "•\tBench Press   3x8-10   225 lb   RPE 8   (2m rest)",
+      "▪  Incline DB Press   -   3x10-12   RIR 1",
+      "------------------",
+      "•",
+      "1. Back Squat   4x6   315 lb",
+      "A1:   Barbell Row\u00A0\u00A03x10",
+      "   *  Lateral Raise   3x15   ",
+      "",
+      "",
+      "   ",
+    ].join("\r\n");
+
+    const normalized = normalizePastedRoutine(messy);
+    const reduction = (messy.length - normalized.length) / messy.length;
+
+    expect(reduction).toBeGreaterThanOrEqual(0.2);
+    expect(normalized).toContain("Upper / Lower Split");
+    expect(normalized).toContain("- Bench Press 3x8-10 225 lb RPE 8 (2m rest)");
+    expect(normalized).toContain("- Incline DB Press - 3x10-12 RIR 1");
+    expect(normalized).toContain("1. Back Squat 4x6 315 lb");
+    expect(normalized).toContain("A1: Barbell Row 3x10");
+    expect(normalized).toContain("- Lateral Raise 3x15");
+    expect(normalized).not.toContain("======");
+    expect(normalized).not.toContain("------");
+    expect(normalized).not.toContain("\uFEFF");
+    expect(normalized).not.toContain("\u00A0");
+
+    // Idempotent
+    expect(normalizePastedRoutine(normalized)).toBe(normalized);
+
+    // Whitespace & separator-only clears to empty string
+    expect(normalizePastedRoutine("   \r\n ---- \n === \n • \t ")).toBe("");
+    expect(
+      RoutineCheckupRequestSchema.safeParse({
+        mode: "paste",
+        routineText: "--------------------------",
+      }).success
+    ).toBe(false);
+  });
+
+  it("keeps messy vs pre-normalized cache keys identical and preserves late-week days under 1400 chars", async () => {
+    const clean =
+      "Upper A\n- Bench Press 3x8\n- Barbell Row 3x10\n\nLower A\n- Squat 4x6\n- RDL 3x8";
+    const messy =
+      "  Upper A  \r\n------\r\n\r\n\r\n•  Bench   Press  3x8\r\n•\tBarbell Row   3x10\r\n\r\n\r\nLower A\r\n=====\r\n• Squat   4x6\r\n• RDL   3x8  ";
+
+    const kClean = await normalizeRoutineCheckupCacheKey({
+      mode: "paste",
+      routineText: clean,
+    });
+    const kMessy = await normalizeRoutineCheckupCacheKey({
+      mode: "paste",
+      routineText: messy,
+    });
+    expect(kMessy.cacheKey).toBe(kClean.cacheKey);
+
+    const longMessy = [
+      "Monday:\n" + " ".repeat(200) + "Bench Press 3x8\n" + "=".repeat(120),
+      "Tuesday:\n" + "\t".repeat(120) + "Back Squat 4x6\n" + "-".repeat(120),
+      "Wednesday:\n" + " ".repeat(200) + "Barbell Row 3x10\n" + "_".repeat(120),
+      "Thursday:\n" + " ".repeat(200) + "Overhead Press 3x8\n" + "*".repeat(120),
+      "Friday:\n" + " ".repeat(200) + "RDL 3x8\n" + "=".repeat(120),
+      "Saturday: Arms & Forearms\n- Wrist Curl 3x15",
+    ].join("\n\n\n\n");
+
+    expect(longMessy.length).toBeGreaterThan(1400);
+    const block = formatUserRoutineBlock({
+      mode: "paste",
+      routineText: longMessy,
+    });
+    expect(block).toContain("Saturday: Arms & Forearms");
+    expect(block).toContain("- Wrist Curl 3x15");
+  });
+
+  it("recognizes forearm, forearms, and maintenance as valid workout signals", () => {
+    expect(assessWorkoutTextSafety("Forearm curls twice a week.")).toEqual({
+      ok: true,
+    });
+    expect(assessWorkoutTextSafety("Added extra forearms work.")).toEqual({
+      ok: true,
+    });
+    expect(
+      assessWorkoutTextSafety("Doing one day a week maintenance.")
+    ).toEqual({ ok: true });
+  });
+
+  it("emits descriptive quick-form labels in retrieval queries and prompt blocks", () => {
+    const maintenanceArms = {
+      mode: "quick-form" as const,
+      goal: "minimalist-hypertrophy" as const,
+      daysPerWeek: 1,
+      priorityMuscle: "arms" as const,
+      experienceLevel: "intermediate" as const,
+      notes: "Dumbbells only",
+    };
+
+    const query = buildRoutineRetrievalQuery(maintenanceArms);
+    expect(query.toLowerCase()).toContain("maintenance");
+    expect(query.toLowerCase()).toContain("forearms");
+
+    const promptBlock = formatUserRoutineBlock(maintenanceArms);
+    expect(promptBlock).toContain("Minimalist Hypertrophy");
+    expect(promptBlock).toContain("1 day / week (maintenance)");
+    expect(promptBlock).toContain("Arms (Biceps, Triceps & Forearms)");
+    expect(promptBlock).toContain("Intermediate (3+ yrs. intelligent training)");
+
+    const legsBeginner = formatUserRoutineBlock({
+      mode: "quick-form",
+      goal: "maximalist-hypertrophy",
+      daysPerWeek: 7,
+      priorityMuscle: "legs",
+      experienceLevel: "beginner",
+      notes: "",
+    });
+    expect(legsBeginner).toContain("Maximalist Hypertrophy");
+    expect(legsBeginner).toContain("7 days / week");
+    expect(legsBeginner).toContain("Priority Muscle Group: Legs");
+    expect(legsBeginner).toContain("Experience Level: Beginner");
+  });
+
+  it("renders RoutineCheckupClient with Normalize formatting button and without Load sample Upper/Lower split", () => {
     const html = renderToStaticMarkup(React.createElement(RoutineCheckupClient));
     expect(html).toContain("Paste My Split");
     expect(html).toContain("3-Step Quick Form");
+    expect(html).toContain("Normalize formatting");
+    expect(html).not.toContain("Load sample Upper/Lower split");
     expect(html).toContain("RUN CHECKUP");
   });
 });
@@ -252,7 +442,7 @@ describe("POST /api/routine-checkup route handler", () => {
         },
         body: JSON.stringify({
           mode: "quick-form",
-          goal: "hypertrophy",
+          goal: "balanced-hypertrophy",
           daysPerWeek: 4,
           priorityMuscle: "chest",
         }),

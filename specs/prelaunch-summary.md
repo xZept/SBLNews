@@ -14,12 +14,13 @@
 2. `5f805cb` — `feat(ux): add gym-floor/nerd mode, plain-english copy, bookmarks, and social flag`
    - Bundle 1 (`020-ux-modes-terminology-and-bookmarks`): Gym-Floor vs. Nerd mode toggle, plain-English `Training Playbook` & `ConfidenceBadge` copy, guest (`localStorage`) + authenticated (`public.user_bookmarks`) bookmarks with auto-merge, `NEXT_PUBLIC_ENABLE_SOCIAL_FEATURES` default `false`.
 3. `724abbc` — `feat(ai): open cached ask-ai, add starter chips, and timestamped citations`
-   - Bundle 2 (`021-open-ai-search-and-timestamps`): Open cached Ask AI + 3/24h salted-SHA-256 IP quota + 2/min burst protection, 4 hero `"Try Ask AI"` starter chips, timestamped `?t=` video jumps, `warm_ai_cache.ts`, Python pipeline optional `start_seconds` + `stance` extraction.
+   - Bundle 2 (`021-open-ai-search-and-timestamps`): Open cached Ask AI + 3/24h salted-SHA-256 IP quota + 15/min burst protection, 4 hero `"Try Ask AI"` starter chips, timestamped `?t=` video jumps, `warm_ai_cache.ts`, Python pipeline optional `start_seconds` + `stance` extraction.
 4. `a0e8569` — `feat(checkup): add routine checkup workout audit workflow`
    - Bundle 3 (`022-routine-checkup`): `/routine-checkup` page + `/api/routine-checkup` route reusing `failover-client.ts`, Zod validation, deterministic non-workout & prompt-injection refusal (`422`), normalized caching, shared quota + atomic refunds.
 5. `5276f28` — `feat(trust): add creator consensus meter, public status telemetry, and architecture tour`
    - Bundle 4 (`023-consensus-meter-and-public-telemetry`): `ConsensusMeter` across all 25 `/guidelines` variables and `/study/[id]`, live 5-min ISR `/status`, static read-only `/architecture` tour + interactive HITL preview, global `<SiteFooter />`.
-6. *(Final commit in this turn)* — `docs(launch): finalize Yoonet README, prelaunch summary, and QA fixes`
+6. `2d18e7b` — `docs(launch): finalize Yoonet README, prelaunch summary, and QA fixes`
+7. *(Pre-merge audit fixes)* — `fix(security,docs): fail closed on missing AI_RATE_LIMIT_SALT in prod and reconcile prelaunch docs`
 
 ---
 
@@ -44,7 +45,7 @@ All 3 migrations have **already been applied and RLS-audited** on live Supabase 
 - `AI_RATE_LIMIT_SALT` *(required in prod — generate a random 32+ byte secret)*
 - `NEXT_PUBLIC_ENABLE_SOCIAL_FEATURES=false` *(optional — defaults to `false` when unset)*
 - `AI_ANON_DAILY_LIMIT=3` *(optional override)*
-- `AI_ANON_BURST_PER_MIN=2` *(optional override)*
+- `AI_ANON_BURST_PER_MIN=15` *(optional override)*
 
 *(Existing required variables remain unchanged: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `NEXT_PUBLIC_SITE_URL`.)*
 
@@ -59,7 +60,7 @@ Immediately after deploying to production (or against your production `.env.loca
 
 ```bash
 cd web
-npx tsx scripts/warm_ai_cache.ts
+npx tsx --env-file=.env.local scripts/warm_ai_cache.ts
 ```
 
 ---
@@ -71,7 +72,7 @@ npx tsx scripts/warm_ai_cache.ts
 - **Frontend Unit & Contract Tests (`npm test`):** **30 files / 315 tests passed**
 - **Python Pipeline Tests (`pipeline/.venv/Scripts/pytest.exe`):** **125 tests passed**
 - **Next.js Production Build (`npm run build`):** Passed cleanly; `/` (`1h` ISR), `/guidelines` (`1h` ISR), `/status` (`5m` ISR), `/architecture` (`force-static`), 11 approved page routes + 3 Route Handlers.
-- **Live Supabase `anon` RLS & Exposure Audit:** Passed on `mhmurlrxmrtzpctkqzae` — zero `SELECT`/`INSERT`/`UPDATE`/`DELETE` privileges for `anon` on restricted tables (`ai_request_telemetry`, `ai_search_cache`, `anon_ai_rate_limits`, `consensus_drift_alerts`, `guideline_diffs`, `pipeline_runs`, `user_ai_daily_quotas`, `user_bookmarks`, `video_transcripts`) and private `profiles.display_mode` / `profiles.theme_pref`.
+- **Live Supabase `anon` RLS & Exposure Audit:** Passed on `mhmurlrxmrtzpctkqzae` — zero `SELECT`/`INSERT`/`UPDATE`/`DELETE` privileges for `anon` on restricted tables (`ai_request_telemetry`, `ai_search_cache`, `anon_ai_rate_limits`, `consensus_drift_alerts`, `guideline_diffs`, `pipeline_runs`, `user_ai_daily_quotas`, `user_bookmarks`, `video_transcripts`) and private `profiles.display_mode` / `profiles.theme_preference`.
 - **Playwright Live Multi-Viewport Audit (`next start` on `http://localhost:3000`):**
   - Routes checked: `/`, `/guidelines`, `/study/[id]`, `/routine-checkup`, `/search`, `/status`, `/architecture`, `/profile`
   - Viewports checked: `390×844` (mobile), `768×1024` (tablet), `1440×900` (desktop)

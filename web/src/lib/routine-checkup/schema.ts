@@ -1,12 +1,13 @@
 import { z } from "zod";
 import type { AiCitationStudy } from "@/lib/queries/projections";
+import { normalizePastedRoutine } from "@/lib/routine-checkup/normalizer";
 
 export const RoutineGoalEnum = z.enum([
-  "hypertrophy",
-  "strength",
-  "recomp",
-  "time-efficient",
+  "maximalist-hypertrophy",
+  "balanced-hypertrophy",
+  "minimalist-hypertrophy",
 ]);
+export type RoutineGoal = z.infer<typeof RoutineGoalEnum>;
 
 export const PriorityMuscleEnum = z.enum([
   "balanced",
@@ -16,22 +17,53 @@ export const PriorityMuscleEnum = z.enum([
   "shoulders",
   "arms",
 ]);
+export type PriorityMuscle = z.infer<typeof PriorityMuscleEnum>;
+
+export const ExperienceLevelEnum = z.enum(["beginner", "intermediate"]);
+export type ExperienceLevel = z.infer<typeof ExperienceLevelEnum>;
+
+export const ROUTINE_GOAL_LABELS: Record<RoutineGoal, string> = {
+  "maximalist-hypertrophy": "Maximalist Hypertrophy",
+  "balanced-hypertrophy": "Balanced Hypertrophy",
+  "minimalist-hypertrophy": "Minimalist Hypertrophy",
+};
+
+export const PRIORITY_MUSCLE_LABELS: Record<PriorityMuscle, string> = {
+  balanced: "Balanced Full Body",
+  chest: "Chest",
+  back: "Back",
+  legs: "Legs",
+  shoulders: "Shoulders",
+  arms: "Arms (Biceps, Triceps & Forearms)",
+};
+
+export const EXPERIENCE_LEVEL_LABELS: Record<ExperienceLevel, string> = {
+  beginner: "Beginner",
+  intermediate: "Intermediate (3+ yrs. intelligent training)",
+};
+
+export function formatDaysPerWeekLabel(days: number): string {
+  return days === 1 ? "1 day / week (maintenance)" : `${days} days / week`;
+}
 
 export const PasteRoutineInputSchema = z.object({
   mode: z.literal("paste"),
   routineText: z
     .string()
-    .trim()
-    .min(20, "Paste at least 20 characters describing your weekly workout split.")
-    .max(2500, "Workout split must be 2,500 characters or fewer."),
+    .max(2500, "Workout split must be 2,500 characters or fewer.")
+    .transform(normalizePastedRoutine)
+    .refine(
+      (val) => val.length >= 20,
+      "Paste at least 20 characters describing your weekly workout split."
+    ),
 });
 
 export const QuickFormRoutineInputSchema = z.object({
   mode: z.literal("quick-form"),
   goal: RoutineGoalEnum,
-  daysPerWeek: z.coerce.number().int().min(2).max(6),
+  daysPerWeek: z.coerce.number().int().min(1).max(7),
   priorityMuscle: PriorityMuscleEnum,
-  experienceLevel: z.enum(["beginner", "intermediate"]).default("intermediate"),
+  experienceLevel: ExperienceLevelEnum.default("intermediate"),
   notes: z.string().trim().max(300).optional().default(""),
 });
 
@@ -77,7 +109,7 @@ const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
 ];
 
 const WORKOUT_SIGNAL_PATTERN =
-  /\b(sets?|reps?|rir|rpe|push|pull|legs?|ppl|upper|lower|full[\s-]?body|bench|squat|deadlift|row|press|curl|extension|fly|raise|pulldown|pull[\s-]?up|chin[\s-]?up|rdl|lunge|calf|calves|chest|back|quads?|hamstrings?|glutes?|delts?|shoulders?|biceps?|triceps?|arms?|hypertrophy|strength|split|workout|training|days?\s*\/?\s*week|x\d|\d+x\d+)\b/i;
+  /\b(sets?|reps?|rir|rpe|push|pull|legs?|ppl|upper|lower|full[\s-]?body|bench|squat|deadlift|row|press|curl|extension|fly|raise|pulldown|pull[\s-]?up|chin[\s-]?up|rdl|lunge|calf|calves|chest|back|quads?|hamstrings?|glutes?|delts?|shoulders?|biceps?|triceps?|forearms?|arms?|hypertrophy|strength|maintenance|split|workout|training|days?\s*\/?\s*week|x\d|\d+x\d+)\b/i;
 
 /**
  * Deterministically validates whether pasted text is a genuine workout split
