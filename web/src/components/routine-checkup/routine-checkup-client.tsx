@@ -26,17 +26,20 @@ import type {
   AiQuotaStatus,
   AiTierName,
 } from "@/lib/queries/projections";
+import { normalizePastedRoutine } from "@/lib/routine-checkup/normalizer";
 import {
   type CheckupRecommendationItem,
+  EXPERIENCE_LEVEL_LABELS,
+  type ExperienceLevel,
+  PRIORITY_MUSCLE_LABELS,
+  type PriorityMuscle,
+  ROUTINE_GOAL_LABELS,
   type RoutineCheckupOutput,
+  type RoutineGoal,
+  formatDaysPerWeekLabel,
   formatRoutineCheckupExport,
 } from "@/lib/routine-checkup/schema";
 import { cn } from "@/lib/utils";
-
-const SAMPLE_PASTE_SPLIT = `4-Day Upper / Lower Hypertrophy Split:
-Upper A: Flat Bench 4x6-8 (to failure), Incline DB Press 4x10, Chest Fly 3x12, Barbell Row 4x8, Lat Pulldown 4x10, Lateral Raise 4x15, Bicep Curl 4x10, Tricep Pushdown 4x12 (45s rest).
-Lower A: Back Squat 4x6, Leg Press 4x10, Leg Extension 4x12, RDL 3x8, Lying Leg Curl 3x10, Calves 4x15.
-Repeat Upper B & Lower B on Thu/Fri.`;
 
 const CATEGORY_META: Record<
   CheckupRecommendationItem["category"],
@@ -69,18 +72,22 @@ export function RoutineCheckupClient() {
     "paste"
   );
   const [routineText, setRoutineText] = React.useState("");
+  const [formatted, setFormatted] = React.useState(false);
+
+  const normalizedPreview = React.useMemo(
+    () => normalizePastedRoutine(routineText),
+    [routineText]
+  );
+  const canNormalize =
+    routineText.length > 0 && routineText !== normalizedPreview;
 
   // 3-step quick form state
-  const [goal, setGoal] = React.useState<
-    "hypertrophy" | "strength" | "recomp" | "time-efficient"
-  >("hypertrophy");
+  const [goal, setGoal] = React.useState<RoutineGoal>("balanced-hypertrophy");
   const [daysPerWeek, setDaysPerWeek] = React.useState<number>(4);
-  const [priorityMuscle, setPriorityMuscle] = React.useState<
-    "balanced" | "chest" | "back" | "legs" | "shoulders" | "arms"
-  >("balanced");
-  const [experienceLevel, setExperienceLevel] = React.useState<
-    "beginner" | "intermediate"
-  >("intermediate");
+  const [priorityMuscle, setPriorityMuscle] =
+    React.useState<PriorityMuscle>("balanced");
+  const [experienceLevel, setExperienceLevel] =
+    React.useState<ExperienceLevel>("intermediate");
   const [notes, setNotes] = React.useState("");
 
   const [submitting, setSubmitting] = React.useState(false);
@@ -119,7 +126,7 @@ export function RoutineCheckupClient() {
             notes,
           };
 
-    if (inputMode === "paste" && routineText.trim().length < 20) {
+    if (inputMode === "paste" && normalizedPreview.length < 20) {
       setErrorMsg(
         "Paste at least 20 characters describing your weekly workout split."
       );
@@ -254,20 +261,40 @@ export function RoutineCheckupClient() {
                 >
                   Paste your weekly exercises, sets, reps &amp; days
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setRoutineText(SAMPLE_PASTE_SPLIT)}
-                  className="font-mono text-xs font-semibold text-accent underline hover:text-ink cursor-pointer"
-                >
-                  Load sample Upper/Lower split
-                </button>
+                <div className="flex items-center gap-2">
+                  {formatted && (
+                    <span
+                      role="status"
+                      className="font-mono text-xs font-semibold text-accent"
+                    >
+                      Formatted
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={!canNormalize}
+                    onClick={() => {
+                      if (normalizedPreview !== routineText) {
+                        setRoutineText(normalizedPreview);
+                        setFormatted(true);
+                      }
+                    }}
+                  >
+                    Normalize formatting
+                  </Button>
+                </div>
               </div>
               <textarea
                 id="routine-paste-input"
                 rows={6}
                 maxLength={2500}
                 value={routineText}
-                onChange={(e) => setRoutineText(e.target.value)}
+                onChange={(e) => {
+                  setRoutineText(e.target.value);
+                  setFormatted(false);
+                }}
                 placeholder="Example: 4-day Upper/Lower — Bench 4x8, Incline DB 3x10, Rows 4x8, Squat 4x6, RDL 3x8..."
                 className="w-full rounded-sm border-2 border-border bg-canvas p-3 font-sans text-sm text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
               />
@@ -287,21 +314,14 @@ export function RoutineCheckupClient() {
                 <select
                   id="checkup-goal"
                   value={goal}
-                  onChange={(e) =>
-                    setGoal(
-                      e.target.value as
-                        | "hypertrophy"
-                        | "strength"
-                        | "recomp"
-                        | "time-efficient"
-                    )
-                  }
+                  onChange={(e) => setGoal(e.target.value as RoutineGoal)}
                   className="flex h-10 w-full rounded-sm border-2 border-border bg-canvas px-3 font-mono text-xs font-semibold text-ink shadow-control"
                 >
-                  <option value="hypertrophy">Muscle Growth (Hypertrophy)</option>
-                  <option value="strength">Maximal Strength</option>
-                  <option value="recomp">Body Recomposition</option>
-                  <option value="time-efficient">Time-Efficient Minimalist</option>
+                  {Object.entries(ROUTINE_GOAL_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -318,9 +338,9 @@ export function RoutineCheckupClient() {
                   onChange={(e) => setDaysPerWeek(Number(e.target.value))}
                   className="flex h-10 w-full rounded-sm border-2 border-border bg-canvas px-3 font-mono text-xs font-semibold text-ink shadow-control"
                 >
-                  {[2, 3, 4, 5, 6].map((d) => (
+                  {[1, 2, 3, 4, 5, 6, 7].map((d) => (
                     <option key={d} value={d}>
-                      {d} days / week
+                      {formatDaysPerWeekLabel(d)}
                     </option>
                   ))}
                 </select>
@@ -337,24 +357,17 @@ export function RoutineCheckupClient() {
                   id="checkup-muscle"
                   value={priorityMuscle}
                   onChange={(e) =>
-                    setPriorityMuscle(
-                      e.target.value as
-                        | "balanced"
-                        | "chest"
-                        | "back"
-                        | "legs"
-                        | "shoulders"
-                        | "arms"
-                    )
+                    setPriorityMuscle(e.target.value as PriorityMuscle)
                   }
                   className="flex h-10 w-full rounded-sm border-2 border-border bg-canvas px-3 font-mono text-xs font-semibold text-ink shadow-control"
                 >
-                  <option value="balanced">Balanced Full Body</option>
-                  <option value="chest">Chest</option>
-                  <option value="back">Back</option>
-                  <option value="legs">Quads / Glutes / Hamstrings</option>
-                  <option value="shoulders">Shoulders</option>
-                  <option value="arms">Arms (Biceps &amp; Triceps)</option>
+                  {Object.entries(PRIORITY_MUSCLE_LABELS).map(
+                    ([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    )
+                  )}
                 </select>
               </div>
 
@@ -369,14 +382,17 @@ export function RoutineCheckupClient() {
                   id="checkup-experience"
                   value={experienceLevel}
                   onChange={(e) =>
-                    setExperienceLevel(
-                      e.target.value as "beginner" | "intermediate"
-                    )
+                    setExperienceLevel(e.target.value as ExperienceLevel)
                   }
                   className="flex h-10 w-full rounded-sm border-2 border-border bg-canvas px-3 font-mono text-xs font-semibold text-ink shadow-control"
                 >
-                  <option value="beginner">Beginner (&lt; 1 yr)</option>
-                  <option value="intermediate">Intermediate+ (1+ yrs)</option>
+                  {Object.entries(EXPERIENCE_LEVEL_LABELS).map(
+                    ([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    )
+                  )}
                 </select>
               </div>
 
