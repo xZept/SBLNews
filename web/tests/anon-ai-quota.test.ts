@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   extractClientIpFromHeaders,
   hashClientIp,
@@ -7,6 +7,10 @@ import { normalizeAiQueryKey } from "../src/lib/ai-search/cache-key";
 import { ASK_AI_STARTER_CHIPS } from "../src/lib/ai-search/starter-chips";
 
 describe("Anonymous IP hashing & extraction (Bundle 2)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("extracts client IP safely from Vercel/proxy headers with unknown-anon fallback", () => {
     expect(
       extractClientIpFromHeaders(
@@ -39,6 +43,37 @@ describe("Anonymous IP hashing & extraction (Bundle 2)", () => {
     expect(hash1).toBe(hash2);
     expect(hash1).not.toBe(hashDifferentSalt);
     expect(hash1).not.toContain("203.0.113.10");
+  });
+
+  it("rejects in production when AI_RATE_LIMIT_SALT is unset even if SUPABASE_SERVICE_ROLE_KEY is set", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AI_RATE_LIMIT_SALT", "");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key-1234567890");
+
+    await expect(hashClientIp("203.0.113.10")).rejects.toThrow(
+      /AI_RATE_LIMIT_SALT/
+    );
+  });
+
+  it("hashes in production when AI_RATE_LIMIT_SALT is set with length >= 8", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AI_RATE_LIMIT_SALT", "prod-salt-123456");
+
+    const hash = await hashClientIp("203.0.113.10");
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("uses the dev/test fallback outside production when AI_RATE_LIMIT_SALT is unset", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("AI_RATE_LIMIT_SALT", "");
+
+    const hash = await hashClientIp("203.0.113.10");
+    const expected = await hashClientIp(
+      "203.0.113.10",
+      "sblnews-dev-anon-rate-limit-salt"
+    );
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(hash).toBe(expected);
   });
 });
 
