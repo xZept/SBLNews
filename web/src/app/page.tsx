@@ -9,6 +9,7 @@ import { StudyCard } from "@/components/feed/study-card";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { RoutineCheckupClient } from "@/components/routine-checkup/routine-checkup-client";
 import { Badge } from "@/components/ui/badge";
+import { fetchCreatorSlugMap } from "@/lib/queries/creators";
 import { getLivingGuidelines } from "@/lib/queries/guidelines";
 import { fetchCuratedChannels, getFeedStudiesPage } from "@/lib/queries/studies";
 
@@ -22,16 +23,18 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  const [feedPage, channels, guidelines] = await Promise.all([
-    getFeedStudiesPage({
-      sort: "new",
-      timeRange: "all",
-      page: 1,
-      pageSize: 5,
-    }),
-    fetchCuratedChannels(),
-    getLivingGuidelines(),
-  ]);
+  const [feedPage, channels, guidelines, creatorSlugByChannelId] =
+    await Promise.all([
+      getFeedStudiesPage({
+        sort: "new",
+        timeRange: "all",
+        page: 1,
+        pageSize: 5,
+      }),
+      fetchCuratedChannels(),
+      getLivingGuidelines(),
+      fetchCreatorSlugMap(),
+    ]);
 
   const guidelineOptions: GuidelineFilterOption[] = guidelines.map((g) => ({
     slug: g.slug,
@@ -153,6 +156,7 @@ export default async function HomePage() {
                   key={study.id}
                   study={study}
                   guidelineNameBySlug={guidelineNameBySlug}
+                  creatorSlugByChannelId={creatorSlugByChannelId}
                 />
               ))}
             </div>

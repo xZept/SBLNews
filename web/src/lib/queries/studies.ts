@@ -1079,6 +1079,7 @@ export async function getAiCitationStudies(
       citation_label: CITATION_LABELS[index] ?? "S5",
       id: study.id,
       youtube_video_id: study.youtube_video_id,
+      channel_id: study.channel_id ?? null,
       creator_name: study.creator_name,
       title: study.title,
       publication_year: study.publication_year,
@@ -1112,6 +1113,10 @@ export async function getAiCitationStudies(
         typeof row?.youtube_video_id === "string"
           ? row.youtube_video_id
           : fallback.youtube_video_id,
+      channel_id:
+        typeof row?.channel_id === "string"
+          ? row.channel_id
+          : (fallback.channel_id ?? null),
       creator_name:
         typeof row?.creator_name === "string"
           ? row.creator_name

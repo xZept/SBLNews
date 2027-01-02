@@ -12,6 +12,7 @@ import { getAiSearchConfig } from "@/lib/ai-search/config";
 import { getMyAiQuotaStatus } from "@/lib/ai-search/quota-and-cache";
 import { paginateItems, type PaginationHrefConfig } from "@/lib/pagination";
 import type { AiQuotaStatus } from "@/lib/queries/projections";
+import { fetchCreatorSlugMap } from "@/lib/queries/creators";
 import { getLivingGuidelines } from "@/lib/queries/guidelines";
 import {
   fetchCuratedChannels,
@@ -71,13 +72,15 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     ? parsed.data
     : { q: rawQ.slice(0, AI_QUERY_MAX_LENGTH), limit: 48, page: 1 };
 
-  const [searchResponse, channels, guidelines] = await Promise.all([
-    parsed.success
-      ? searchStudiesHybrid(params)
-      : Promise.resolve({ results: [], usedSemantic: false }),
-    fetchCuratedChannels(),
-    getLivingGuidelines(),
-  ]);
+  const [searchResponse, channels, guidelines, creatorSlugByChannelId] =
+    await Promise.all([
+      parsed.success
+        ? searchStudiesHybrid(params)
+        : Promise.resolve({ results: [], usedSemantic: false }),
+      fetchCuratedChannels(),
+      getLivingGuidelines(),
+      fetchCreatorSlugMap(),
+    ]);
 
   const { results, usedSemantic } = searchResponse;
   const guidelineOptions: GuidelineFilterOption[] = guidelines.map((g) => ({
@@ -180,6 +183,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         hasActiveFilters={hasActiveFilters}
         channels={channels}
         guidelines={guidelineOptions}
+        creatorSlugByChannelId={creatorSlugByChannelId}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-border pb-2">
@@ -257,6 +261,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               study={study}
               initialVoted={votedStudyIds.has(study.id)}
               initialBookmarked={bookmarkedStudyIds.has(study.id)}
+              creatorSlugByChannelId={creatorSlugByChannelId}
             />
           ))}
 

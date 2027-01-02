@@ -909,7 +909,7 @@ function collectAppRoutes(
 }
 
 describe("Constitution Principle V route-boundary enforcement", () => {
-  it("exposes strictly Constitution v2.5.0 approved user-facing page routes and internal route handlers", () => {
+  it("exposes strictly Constitution v2.6.0 approved user-facing page routes and internal route handlers", () => {
     const appDir = path.resolve(__dirname, "../src/app");
 
     const pageRoutes = collectAppRoutes(appDir, "page.tsx");
@@ -919,6 +919,7 @@ describe("Constitution Principle V route-boundary enforcement", () => {
       "/",
       "/admin/review",
       "/architecture",
+      "/creators/[slug]",
       "/feed",
       "/guide",
       "/guidelines",

@@ -147,6 +147,7 @@ interface FeedClientProps {
   channels?: CuratedChannel[];
   guidelines?: GuidelineFilterOption[];
   guidelineNameBySlug?: Record<string, string>;
+  creatorSlugByChannelId?: Readonly<Record<string, string>>;
 }
 
 export function FeedClient({
@@ -157,6 +158,7 @@ export function FeedClient({
   channels,
   guidelines,
   guidelineNameBySlug,
+  creatorSlugByChannelId,
 }: FeedClientProps) {
   const {
     sort,
@@ -476,6 +478,7 @@ export function FeedClient({
               initialVoted={votedStudyIds.has(study.id)}
               initialBookmarked={bookmarkedStudyIds.has(study.id)}
               guidelineNameBySlug={guidelineNameBySlug}
+              creatorSlugByChannelId={creatorSlugByChannelId}
             />
           ))}
           <ArcadePagination

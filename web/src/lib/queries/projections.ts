@@ -484,6 +484,7 @@ export interface AiCitationStudy {
   citation_label: AiCitationLabel;
   id: string;
   youtube_video_id: string;
+  channel_id?: string | null;
   creator_name: string;
   title: string;
   publication_year: number;

@@ -6,10 +6,12 @@ import { DiscussionThread } from "@/components/study/discussion-thread";
 import { MetadataBreakdown } from "@/components/study/metadata-breakdown";
 import { StudyViewTracker } from "@/components/study/study-view-tracker";
 import { sanitizeTimestampSeconds } from "@/lib/ai-search/timestamps";
+import { buildCreatorHref } from "@/lib/creators/links";
 import {
   getGuidelineConsensusMap,
   type GuidelineConsensusSummary,
 } from "@/lib/queries/consensus";
+import { fetchCreatorSlugMap } from "@/lib/queries/creators";
 import {
   getPublicStudyDetail,
   getStudyComments,
@@ -137,16 +139,21 @@ export default async function StudyDetailPage({
   }
 
   const primarySlug = study.matched_guideline_slugs[0] ?? null;
-  const [comments, consensusMap] = await Promise.all([
+  const [comments, consensusMap, creatorSlugByChannelId] = await Promise.all([
     getStudyComments(id),
     primarySlug
       ? getGuidelineConsensusMap(primarySlug)
       : Promise.resolve({} as Record<string, GuidelineConsensusSummary>),
+    fetchCreatorSlugMap(),
   ]);
   const primaryConsensus = primarySlug ? (consensusMap[primarySlug] ?? null) : null;
   const primaryConsensusTopic = primarySlug
     ? resolveGuidelineLabel(primarySlug)
     : undefined;
+  const creatorHref = buildCreatorHref(
+    study.channel_id,
+    creatorSlugByChannelId
+  );
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -168,6 +175,7 @@ export default async function StudyDetailPage({
         initialStartSeconds={initialStartSeconds}
         primaryConsensus={primaryConsensus}
         primaryConsensusTopic={primaryConsensusTopic}
+        creatorHref={creatorHref}
       />
 
       <DiscussionThread

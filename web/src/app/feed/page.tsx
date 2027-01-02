@@ -10,6 +10,7 @@ import { TopUsersRail } from "@/components/social/top-users-rail";
 import { Badge } from "@/components/ui/badge";
 import { isSocialFeaturesEnabled } from "@/lib/features";
 import { FEED_PAGE_SIZE } from "@/lib/pagination";
+import { fetchCreatorSlugMap } from "@/lib/queries/creators";
 import { getLivingGuidelines } from "@/lib/queries/guidelines";
 import { getTopAuraUsers } from "@/lib/queries/social";
 import { fetchCuratedChannels, getFeedStudiesPage } from "@/lib/queries/studies";
@@ -24,17 +25,19 @@ export const metadata: Metadata = {
 
 export default async function FeedPage() {
   const socialEnabled = isSocialFeaturesEnabled();
-  const [feedPage, channels, guidelines, topUsers] = await Promise.all([
-    getFeedStudiesPage({
-      sort: "new",
-      timeRange: "all",
-      page: 1,
-      pageSize: FEED_PAGE_SIZE,
-    }),
-    fetchCuratedChannels(),
-    getLivingGuidelines(),
-    socialEnabled ? getTopAuraUsers(10) : Promise.resolve([]),
-  ]);
+  const [feedPage, channels, guidelines, topUsers, creatorSlugByChannelId] =
+    await Promise.all([
+      getFeedStudiesPage({
+        sort: "new",
+        timeRange: "all",
+        page: 1,
+        pageSize: FEED_PAGE_SIZE,
+      }),
+      fetchCuratedChannels(),
+      getLivingGuidelines(),
+      socialEnabled ? getTopAuraUsers(10) : Promise.resolve([]),
+      fetchCreatorSlugMap(),
+    ]);
 
   const guidelineOptions: GuidelineFilterOption[] = guidelines.map((g) => ({
     slug: g.slug,
@@ -83,6 +86,7 @@ export default async function FeedPage() {
                   channels={channels}
                   guidelines={guidelineOptions}
                   guidelineNameBySlug={guidelineNameBySlug}
+                  creatorSlugByChannelId={creatorSlugByChannelId}
                 />
               </div>
             ) : (
@@ -95,6 +99,7 @@ export default async function FeedPage() {
                   channels={channels}
                   guidelines={guidelineOptions}
                   guidelineNameBySlug={guidelineNameBySlug}
+                  creatorSlugByChannelId={creatorSlugByChannelId}
                 />
               </div>
             )}

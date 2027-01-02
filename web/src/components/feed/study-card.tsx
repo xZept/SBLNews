@@ -9,6 +9,7 @@ import { PixelEmblemTile } from "@/components/ui/pixel-emblem-tile";
 import { UpvoteButton } from "@/components/feed/upvote-button";
 import { StudyShareMenu } from "@/components/social/study-share-menu";
 import { buildGymFloorBullets } from "@/lib/copy";
+import { buildCreatorHref } from "@/lib/creators/links";
 import type { CreatorVideoSummary } from "@/lib/queries/projections";
 import {
   formatGuidelineHub,
@@ -23,6 +24,7 @@ interface StudyCardProps {
   initialVoted?: boolean;
   initialBookmarked?: boolean;
   guidelineNameBySlug?: Readonly<Record<string, string>>;
+  creatorSlugByChannelId?: Readonly<Record<string, string>>;
 }
 
 function formatPublishedDate(raw: string): string {
@@ -46,12 +48,17 @@ export function StudyCard({
   initialVoted = false,
   initialBookmarked = false,
   guidelineNameBySlug,
+  creatorSlugByChannelId,
 }: StudyCardProps) {
   const { mode, isNerdMode } = useDisplayMode();
   const emblem = getStudyEmblemConfig(study);
   const evidenceBadges = getCreatorVideoBadges(study, mode);
   const hubVariant = getHubBadgeVariant(study.primary_hub);
   const durationLabel = formatDurationMinutes(study.duration_seconds);
+  const creatorHref = buildCreatorHref(
+    study.channel_id,
+    creatorSlugByChannelId
+  );
   const visibleSlugs = isNerdMode
     ? study.matched_guideline_slugs
     : study.matched_guideline_slugs.slice(0, 3);
@@ -75,7 +82,18 @@ export function StudyCard({
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-muted">
-            <span className="font-semibold text-ink">{study.creator_name}</span>
+            {creatorHref ? (
+              <Link
+                href={creatorHref}
+                className="font-semibold text-ink transition-colors hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
+              >
+                {study.creator_name}
+              </Link>
+            ) : (
+              <span className="font-semibold text-ink">
+                {study.creator_name}
+              </span>
+            )}
             <span aria-hidden="true">•</span>
             <span>{formatPublishedDate(study.published_at)}</span>
             {durationLabel && (

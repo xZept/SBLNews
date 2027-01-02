@@ -23,6 +23,7 @@ import {
   formatTimestampLabel,
   sanitizeTimestampSeconds,
 } from "@/lib/ai-search/timestamps";
+import { buildCreatorHref } from "@/lib/creators/links";
 import type {
   AiCitationStudy,
   AiTierName,
@@ -82,6 +83,7 @@ interface AiSynthesisPanelProps {
   emptyMessage?: string | null;
   errorMessage?: string | null;
   guidelineNameBySlug?: Readonly<Record<string, string>>;
+  creatorSlugByChannelId?: Readonly<Record<string, string>>;
   onRetry?: () => void;
 }
 
@@ -225,6 +227,7 @@ export function AiSynthesisPanel({
   emptyMessage = null,
   errorMessage = null,
   guidelineNameBySlug,
+  creatorSlugByChannelId,
   onRetry,
 }: AiSynthesisPanelProps) {
   const studyByLabel = React.useMemo(() => {
@@ -328,6 +331,10 @@ export function AiSynthesisPanel({
           <div className="space-y-3">
             {citations.map((study) => {
               const timestampJumps = collectStudyTimestampJumps(study);
+              const creatorHref = buildCreatorHref(
+                study.channel_id,
+                creatorSlugByChannelId
+              );
               return (
               <article
                 key={study.id}
@@ -365,7 +372,17 @@ export function AiSynthesisPanel({
                     </h4>
 
                     <p className="font-mono text-xs text-muted">
-                      {study.creator_name} ({study.publication_year})
+                      {creatorHref ? (
+                        <Link
+                          href={creatorHref}
+                          className="underline-offset-2 hover:text-ink hover:underline"
+                        >
+                          {study.creator_name}
+                        </Link>
+                      ) : (
+                        study.creator_name
+                      )}{" "}
+                      ({study.publication_year})
                     </p>
 
                     {timestampJumps.length > 0 && (

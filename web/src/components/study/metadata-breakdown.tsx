@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { ExternalLink } from "@/components/ui/pixel-icons";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
 import { ConsensusMeter } from "@/components/guidelines/consensus-meter";
@@ -16,6 +17,7 @@ import {
   sanitizeTimestampSeconds,
 } from "@/lib/ai-search/timestamps";
 import { APP_COPY, buildGymFloorBullets } from "@/lib/copy";
+import { toSafeYouTubeChannelUrl } from "@/lib/creators/links";
 import type { GuidelineConsensusSummary } from "@/lib/queries/consensus";
 import type { CreatorVideoDetail } from "@/lib/queries/projections";
 import {
@@ -33,6 +35,7 @@ interface MetadataBreakdownProps {
   guidelineNameBySlug?: Readonly<Record<string, string>>;
   primaryConsensus?: GuidelineConsensusSummary | null;
   primaryConsensusTopic?: string;
+  creatorHref?: string | null;
 }
 
 function formatPublishedDate(raw: string): string {
@@ -71,6 +74,7 @@ export function MetadataBreakdown({
   guidelineNameBySlug,
   primaryConsensus,
   primaryConsensusTopic,
+  creatorHref = null,
 }: MetadataBreakdownProps) {
   const { mode, isNerdMode } = useDisplayMode();
   const [activeStartSeconds, setActiveStartSeconds] = React.useState<
@@ -89,7 +93,7 @@ export function MetadataBreakdown({
   const hubVariant = getHubBadgeVariant(study.primary_hub);
   const evidenceBadges = getCreatorVideoBadges(study, mode);
   const durationLabel = formatDurationMinutes(study.duration_seconds);
-  const safeChannelUrl = toSafeHttpUrl(study.channel_url);
+  const safeChannelUrl = toSafeYouTubeChannelUrl(study.channel_url);
   const safePrimaryUrl = toSafeHttpUrl(study.primary_url);
   const gymFloorBullets = buildGymFloorBullets(
     study.summary_takeaway,
@@ -113,14 +117,28 @@ export function MetadataBreakdown({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted">
-            <a
-              href={safeChannelUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-semibold text-ink hover:text-accent hover:underline"
-            >
-              {study.creator_name}
-            </a>
+            {creatorHref ? (
+              <Link
+                href={creatorHref}
+                className="font-semibold text-ink hover:text-accent hover:underline"
+              >
+                {study.creator_name}
+              </Link>
+            ) : (
+              <span className="font-semibold text-ink">
+                {study.creator_name}
+              </span>
+            )}
+            {safeChannelUrl && (
+              <a
+                href={safeChannelUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center rounded-sm border border-divider bg-surface px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted hover:border-border hover:text-accent hover:underline"
+              >
+                YouTube Channel &#8599;
+              </a>
+            )}
             <span aria-hidden="true">•</span>
             <span>{study.publication_year}</span>
             <span aria-hidden="true">•</span>

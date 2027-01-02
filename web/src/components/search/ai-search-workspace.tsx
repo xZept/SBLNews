@@ -40,6 +40,7 @@ interface AiSearchWorkspaceProps {
   hasActiveFilters: boolean;
   channels?: CuratedChannel[];
   guidelines?: GuidelineFilterOption[];
+  creatorSlugByChannelId?: Readonly<Record<string, string>>;
 }
 
 interface SynthesisState {
@@ -113,6 +114,7 @@ export function AiSearchWorkspace({
   hasActiveFilters,
   channels = [],
   guidelines = [],
+  creatorSlugByChannelId,
 }: AiSearchWorkspaceProps) {
   const router = useRouter();
   const { profile, loading: authLoading } = useAccountProfile();
@@ -649,6 +651,12 @@ export function AiSearchWorkspace({
                 className="flex h-10 w-full rounded-md border-2 border-border bg-surface px-3 py-2 font-sans text-sm text-ink shadow-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border"
               >
                 <option value="">All Channels</option>
+                {channelId &&
+                  !channels.some((c) => c.channel_id === channelId) && (
+                    <option value={channelId}>
+                      Selected creator ({channelId})
+                    </option>
+                  )}
                 {channels.map((channel) => (
                   <option key={channel.channel_id} value={channel.channel_id}>
                     {channel.display_name}
@@ -718,6 +726,7 @@ export function AiSearchWorkspace({
           emptyMessage={synthesis.emptyMessage}
           errorMessage={synthesis.errorMessage}
           guidelineNameBySlug={guidelineNameBySlug}
+          creatorSlugByChannelId={creatorSlugByChannelId}
           onRetry={
             synthesis.canRetry
               ? () => void runAiSynthesis(synthesis.submittedQuery || query)
